@@ -254,6 +254,13 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
             put("value", VaultCipher.seal(value.trim()))
         }, "id=?", arrayOf(id.toString()))
     }
+    fun renameDocument(id: Long, name: String) {
+        val cleanName = name.trim().removePrefix("مرفق:").trim()
+        require(cleanName.isNotBlank()) { "Document name cannot be blank" }
+        writableDatabase.update("records", ContentValues().apply {
+            put("label", VaultCipher.seal("مرفق: $cleanName"))
+        }, "id=?", arrayOf(id.toString()))
+    }
     fun deleteRecord(id: Long) {
         val attachment = readableDatabase.rawQuery(
             "SELECT label,value FROM records WHERE id=?", arrayOf(id.toString())
@@ -291,6 +298,11 @@ private fun MostanadiApp(store: SecureStore) {
     var label by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
+    var peopleSearch by remember { mutableStateOf("") }
+    var documentSearch by remember { mutableStateOf("") }
+    var manageRecords by remember { mutableStateOf(false) }
+    var editingDocumentId by remember { mutableStateOf<Long?>(null) }
+    var documentName by remember { mutableStateOf("") }
     var voiceResultIds by remember { mutableStateOf<Set<Long>?>(null) }
     var voiceStatus by remember { mutableStateOf("") }
     var attachmentStatus by remember { mutableStateOf("") }
@@ -345,6 +357,7 @@ private fun MostanadiApp(store: SecureStore) {
                 voiceStatus = "الطلب يخص ${otherPerson.name}. افتح ملفه أولاً حتى لا تختلط البيانات."
             } else {
                 val found = records.filter { matchesVoiceRequest(spoken, it) }
+                manageRecords = false
                 voiceResultIds = found.map { it.id }.toSet()
                 voiceStatus = if (found.isEmpty()) "لم أعثر على معلومة مطابقة في ملف ${active?.name}. جرّب صياغة السؤال بطريقة أخرى." else "تم البحث في ملف ${active?.name}، وعثرت على ${found.size} نتيجة."
                 search = spoken
@@ -379,6 +392,11 @@ private fun MostanadiApp(store: SecureStore) {
                     if (active == null) {
                         if (section == "documents") {
                             val documents = store.documents()
+                            val visibleDocuments = documents.filter { doc ->
+                                documentSearch.isBlank() ||
+                                    normalizeArabic(doc.label).contains(normalizeArabic(documentSearch)) ||
+                                    normalizeArabic(doc.personName).contains(normalizeArabic(documentSearch))
+                            }
                             LazyColumn(
                                 Modifier.weight(1f).padding(horizontal = 18.dp),
                                 verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -388,10 +406,26 @@ private fun MostanadiApp(store: SecureStore) {
                                     Text("إدارة الوثائق", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
                                     Text("المرفقات المرتبطة بملفات الأشخاص", color = Muted, modifier = Modifier.padding(top = 5.dp))
                                 }
-                                if (documents.isEmpty()) {
-                                    item { EmptyTile("لا توجد وثائق مرفقة", "افتح ملف الشخص ثم أضف صورة أو ملف PDF.") }
+                                item {
+                                    OutlinedTextField(
+                                        value = documentSearch,
+                                        onValueChange = { documentSearch = it },
+                                        modifier = Modifier.fillMaxWidth(),
+                                        singleLine = true,
+                                        label = { Text("ابحث باسم الوثيقة أو صاحبها") },
+                                        leadingIcon = { Icon(Icons.Default.Search, null, tint = Green) },
+                                        shape = RoundedCornerShape(14.dp)
+                                    )
+                                }
+                                if (visibleDocuments.isEmpty()) {
+                                    item {
+                                        EmptyTile(
+                                            if (documents.isEmpty()) "لا توجد وثائق مرفقة" else "لا توجد نتائج مطابقة",
+                                            if (documents.isEmpty()) "افتح ملف الشخص ثم أضف صورة أو ملف PDF." else "جرّب اسماً آخر للوثيقة أو الشخص."
+                                        )
+                                    }
                                 } else {
-                                    items(documents, key = { it.id }) { doc ->
+                                    items(visibleDocuments, key = { it.id }) { doc ->
                                         Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(Icons.Default.Description, null, tint = Green, modifier = Modifier.size(30.dp))
@@ -400,6 +434,10 @@ private fun MostanadiApp(store: SecureStore) {
                                                     Text(doc.label.removePrefix("مرفق: "), fontWeight = FontWeight.SemiBold, color = Ink)
                                                     Text("ملف " + doc.personName, color = Muted, style = MaterialTheme.typography.bodySmall)
                                                 }
+                                                IconButton(onClick = {
+                                                    documentName = doc.label.removePrefix("مرفق:").trim()
+                                                    editingDocumentId = doc.id
+                                                }) { Icon(Icons.Default.Edit, "إعادة تسمية الوثيقة", tint = Green) }
                                                 IconButton(onClick = {
                                                     runCatching {
                                                         val type = context.contentResolver.getType(doc.uri) ?: "*/*"
@@ -415,6 +453,9 @@ private fun MostanadiApp(store: SecureStore) {
                                 }
                             }
                         } else {
+                        val visiblePeople = people.filter { person ->
+                            peopleSearch.isBlank() || normalizeArabic(person.name).contains(normalizeArabic(peopleSearch))
+                        }
                         LazyColumn(
                             Modifier.weight(1f).padding(horizontal = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -438,11 +479,27 @@ private fun MostanadiApp(store: SecureStore) {
                                     }
                                 }
                             }
-                            if (people.isEmpty()) {
-                                item { EmptyTile("لا توجد ملفات بعد", "ابدأ بإضافة أول شخص.") }
+                            item {
+                                OutlinedTextField(
+                                    value = peopleSearch,
+                                    onValueChange = { peopleSearch = it },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    singleLine = true,
+                                    label = { Text("ابحث عن شخص بالاسم") },
+                                    leadingIcon = { Icon(Icons.Default.Search, null, tint = Green) },
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                            }
+                            if (visiblePeople.isEmpty()) {
+                                item {
+                                    EmptyTile(
+                                        if (people.isEmpty()) "لا توجد ملفات بعد" else "لم نعثر على هذا الشخص",
+                                        if (people.isEmpty()) "ابدأ بإضافة أول شخص." else "تحقق من الاسم أو امسح البحث."
+                                    )
+                                }
                             } else {
-                                items(people, key = { it.id }) { p ->
-                                    PersonTile(p, onOpen = { active = p; records = store.records(p.id); search = "" }, onEdit = {
+                                items(visiblePeople, key = { it.id }) { p ->
+                                    PersonTile(p, onOpen = { active = p; records = store.records(p.id); search = ""; manageRecords = false }, onEdit = {
                                         personName = p.name; editingPersonId = p.id; addPerson = true
                                     }, onDelete = {
                                         store.deletePerson(p.id); people = store.people()
@@ -473,7 +530,24 @@ private fun MostanadiApp(store: SecureStore) {
                                     Icon(Icons.Default.Folder, contentDescription = "إرفاق مستند", tint = Green)
                                 }
                             }
-                            Spacer(Modifier.height(16.dp))
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    if (manageRecords) "إدارة بيانات الملف" else "البحث الذكي",
+                                    Modifier.weight(1f),
+                                    color = Ink,
+                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.titleMedium
+                                )
+                                TextButton(onClick = {
+                                    manageRecords = !manageRecords
+                                    search = ""
+                                    voiceResultIds = null
+                                    voiceStatus = ""
+                                }) {
+                                    Text(if (manageRecords) "العودة للبحث" else "عرض كل البيانات", color = Green)
+                                }
+                            }
+                            Spacer(Modifier.height(8.dp))
                             OutlinedTextField(
                                 value = search, onValueChange = { search = it; voiceResultIds = null; voiceStatus = "" },
                                 modifier = Modifier.fillMaxWidth(), singleLine = true,
@@ -506,13 +580,15 @@ private fun MostanadiApp(store: SecureStore) {
                             Spacer(Modifier.height(16.dp))
                             Text(if (search.isBlank()) "اسأل عن معلومة" else "نتائج البحث", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(10.dp))
-                            val shown = if (search.isBlank()) emptyList() else if (voiceResultIds != null) records.filter { it.id in voiceResultIds!! } else records
-                                .filter { it.unreadable || itemMatchesQuestion(search, it) }
-                                .sortedByDescending { ArabicSearch.score(search, it.label, it.value) }
-                            if (search.isBlank()) {
-                                EmptyTile("بيانات هذا الملف خاصة", "اكتب سؤالك أو استخدم الميكروفون. لن نعرض السجلات المحفوظة كلها.")
+                            val shown = if (search.isBlank() && manageRecords) records
+                                else if (search.isBlank()) emptyList()
+                                else if (voiceResultIds != null) records.filter { it.id in voiceResultIds!! }
+                                else records.filter { it.unreadable || itemMatchesQuestion(search, it) }
+                                    .sortedByDescending { ArabicSearch.score(search, it.label, it.value) }
+                            if (search.isBlank() && !manageRecords) {
+                                EmptyTile("بيانات هذا الملف خاصة", "اكتب سؤالك أو اختر «عرض كل البيانات» لإدارة الحقول المحفوظة.")
                             } else if (shown.isEmpty()) {
-                                EmptyTile("لم نعثر على إجابة", "جرّب سؤالاً مثل: ما رقم الهاتف؟ أو ما الرقم الوطني؟")
+                                EmptyTile("لا توجد بيانات محفوظة", "أضف بياناً جديداً باستخدام زر «بيان» أعلى الملف.")
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     items(shown, key = { it.id }) { item ->
@@ -617,6 +693,30 @@ private fun MostanadiApp(store: SecureStore) {
                 }
             }) { Text("حفظ", color = Green) } },
             dismissButton = { TextButton(onClick = { addPerson = false; personName = ""; editingPersonId = null }) { Text("إلغاء") } }
+        )
+        if (editingDocumentId != null) AlertDialog(
+            onDismissRequest = { editingDocumentId = null; documentName = "" },
+            title = { Text("إعادة تسمية الوثيقة") },
+            text = {
+                OutlinedTextField(
+                    value = documentName,
+                    onValueChange = { documentName = it },
+                    singleLine = true,
+                    label = { Text("اسم الوثيقة") }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (documentName.isNotBlank()) {
+                        store.renameDocument(editingDocumentId!!, documentName)
+                        editingDocumentId = null
+                        documentName = ""
+                    }
+                }) { Text("حفظ", color = Green) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingDocumentId = null; documentName = "" }) { Text("إلغاء") }
+            }
         )
         if (pendingDeleteRecordId != null) AlertDialog(
             onDismissRequest = { pendingDeleteRecordId = null },
