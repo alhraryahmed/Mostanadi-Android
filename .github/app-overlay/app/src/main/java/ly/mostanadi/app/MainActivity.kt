@@ -247,6 +247,7 @@ private fun MostanadiApp(store: SecureStore) {
     var voiceStatus by remember { mutableStateOf("") }
     var attachmentStatus by remember { mutableStateOf("") }
     var extractionPreview by remember { mutableStateOf<ExtractedPreview?>(null) }
+    var pendingDeleteRecordId by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -404,7 +405,9 @@ private fun MostanadiApp(store: SecureStore) {
                             Spacer(Modifier.height(16.dp))
                             Text(if (search.isBlank()) "اسأل عن معلومة" else "نتائج البحث", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(10.dp))
-                            val shown = if (search.isBlank()) emptyList() else if (voiceResultIds != null) records.filter { it.id in voiceResultIds!! } else records.filter { it.label.contains(search, true) || itemMatchesQuestion(search, it) }
+                            val shown = if (search.isBlank()) emptyList() else if (voiceResultIds != null) records.filter { it.id in voiceResultIds!! } else records
+                                .filter { it.unreadable || itemMatchesQuestion(search, it) }
+                                .sortedByDescending { ArabicSearch.score(search, it.label, it.value) }
                             if (search.isBlank()) {
                                 EmptyTile("بيانات هذا الملف خاصة", "اكتب سؤالك أو استخدم الميكروفون. لن نعرض السجلات المحفوظة كلها.")
                             } else if (shown.isEmpty()) {
@@ -415,15 +418,18 @@ private fun MostanadiApp(store: SecureStore) {
                                         Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
                                             Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f)) {
-                                                    Text(item.label, color = Green, fontWeight = FontWeight.SemiBold)
+                                                    Text(item.label, color = if (item.unreadable) MaterialTheme.colorScheme.error else Green, fontWeight = FontWeight.SemiBold)
                                                     Spacer(Modifier.height(5.dp))
                                                     Text(item.value, color = Ink)
                                                 }
-                                                if (isCopyField(item.label)) {
+                                                if (isCopyField(item.label) && !item.unreadable) {
                                                     IconButton(onClick = {
                                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                         clipboard.setPrimaryClip(ClipData.newPlainText(item.label, item.value))
                                                     }) { Icon(Icons.Default.ContentCopy, "نسخ ${item.label}", tint = Green) }
+                                                }
+                                                IconButton(onClick = { pendingDeleteRecordId = item.id }) {
+                                                    Icon(Icons.Default.Delete, "حذف البيان", tint = Muted)
                                                 }
                                             }
                                         }
@@ -475,6 +481,20 @@ private fun MostanadiApp(store: SecureStore) {
             confirmButton = { TextButton(onClick = { if (personName.isNotBlank()) { store.addPerson(personName); people = store.people(); personName = ""; addPerson = false } }) { Text("حفظ", color = Green) } },
             dismissButton = { TextButton(onClick = { addPerson = false; personName = "" }) { Text("إلغاء") } }
         )
+        if (pendingDeleteRecordId != null) AlertDialog(
+            onDismissRequest = { pendingDeleteRecordId = null },
+            title = { Text("تأكيد حذف البيان") },
+            text = { Text("سيُحذف هذا البيان من ملف الشخص. إذا كان مرفقاً فلن تُحذف النسخة الأصلية من تطبيق الملفات.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    val recordId = pendingDeleteRecordId!!
+                    store.deleteRecord(recordId)
+                    active?.let { records = store.records(it.id) }
+                    pendingDeleteRecordId = null
+                }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { pendingDeleteRecordId = null }) { Text("إلغاء") } }
+        )
         if (addRecord && active != null) AlertDialog(
             onDismissRequest = { addRecord = false; label = ""; value = "" },
             title = { Text("إضافة بيان إلى ${active!!.name}") },
@@ -522,6 +542,7 @@ private fun SummaryTile(title: String, value: String, modifier: Modifier) {
 
 @Composable
 private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onDelete: () -> Unit) {
+    var confirmDelete by remember { mutableStateOf(false) }
     Card(shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(46.dp).background(GreenSoft, CircleShape), contentAlignment = Alignment.Center) {
@@ -529,13 +550,24 @@ private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onDelete: () -> Un
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(person.name, color = Ink, fontWeight = FontWeight.SemiBold)
-                Text("ملف شخصي مستقل", color = Muted, style = MaterialTheme.typography.bodySmall)
+                Text(person.name, color = if (person.unreadable) MaterialTheme.colorScheme.error else Ink, fontWeight = FontWeight.SemiBold)
+                Text(if (person.unreadable) "تعذر فك التشفير؛ لا تحذف إلا إذا أردت إزالة هذا السجل" else "ملف شخصي مستقل", color = if (person.unreadable) MaterialTheme.colorScheme.error else Muted, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onOpen) { Text("فتح", color = Green) }
-            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف", tint = Muted) }
+            IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "حذف", tint = Muted) }
         }
     }
+    if (confirmDelete) AlertDialog(
+        onDismissRequest = { confirmDelete = false },
+        title = { Text("حذف ملف ${person.name}؟") },
+        text = { Text("سيُحذف الشخص وجميع بياناته ومراجع مرفقاته من مُستندي. لا يمكن التراجع عن ذلك.") },
+        confirmButton = {
+            TextButton(onClick = { onDelete(); confirmDelete = false }) {
+                Text("حذف نهائي", color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("إلغاء") } }
+    )
 }
 
 @Composable
