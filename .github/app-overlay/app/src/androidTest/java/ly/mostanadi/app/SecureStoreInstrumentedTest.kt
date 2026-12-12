@@ -70,4 +70,22 @@ class SecureStoreInstrumentedTest {
         store = SecureStore(context)
         assertEquals(marker, store.people().single().name)
     }
+    @Test
+    fun corruptedCiphertextIsReportedAndOriginalRowIsNotDeleted() {
+        store.addPerson("شخص اختبار")
+        val person = store.people().single()
+        store.addRecord(person.id, "ملاحظة", "قيمة اختبار")
+        val recordId = store.records(person.id).single().id
+
+        store.writableDatabase.execSQL(
+            "UPDATE records SET value=? WHERE id=?",
+            arrayOf("not-valid-ciphertext", recordId)
+        )
+
+        val rows = store.records(person.id)
+        assertEquals(1, rows.size)
+        assertTrue(rows.single().unreadable)
+        assertEquals("تعذر فك تشفير هذا السجل", rows.single().label)
+    }
+
 }
