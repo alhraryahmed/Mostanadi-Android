@@ -286,6 +286,7 @@ private fun MostanadiApp(store: SecureStore) {
     var section by remember { mutableStateOf("home") }
     var editingPersonId by remember { mutableStateOf<Long?>(null) }
     var editingRecordId by remember { mutableStateOf<Long?>(null) }
+    var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
     var personName by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
@@ -369,7 +370,10 @@ private fun MostanadiApp(store: SecureStore) {
                             Text("مُستندي", color = Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                             Text("إدارة وثائقك بكل سهولة", color = Muted, style = MaterialTheme.typography.labelSmall)
                         }
-                        TextButton(onClick = { search = ""; if (active == null) active = null }) { Text("⌕", color = Green, style = MaterialTheme.typography.headlineSmall) }
+                        TextButton(onClick = {
+                            if (active == null) people.firstOrNull()?.let { active = it; records = store.records(it.id) }
+                            search = ""; voiceResultIds = null
+                        }) { Text("⌕", color = Green, style = MaterialTheme.typography.headlineSmall) }
                     }
                     if (active == null) {
                         if (section == "documents") {
@@ -573,16 +577,31 @@ private fun MostanadiApp(store: SecureStore) {
                                 if (active == null) people.firstOrNull()?.let { active = it; records = store.records(it.id) }
                             }
                             HorizontalDivider(color = Border, modifier = Modifier.padding(vertical = 10.dp))
-                            DrawerOption("الأمان والخصوصية") { showMenu = false }
-                            DrawerOption("الإعدادات") { showMenu = false }
+                            DrawerOption("الأمان والخصوصية") {
+                                showMenu = false
+                                infoDialog = "الأمان والخصوصية" to "تُحفظ بيانات الأشخاص والحقول داخل قاعدة بيانات محلية مشفّرة بمفتاح Android Keystore. لا يتضمن التطبيق رفعاً سحابياً أو تحليلات. مرفقات PDF والصور تبقى في موقعها الأصلي الذي اخترته من الجهاز؛ التطبيق يحتفظ بمرجع وصول إليها."
+                            }
+                            DrawerOption("الإعدادات") {
+                                showMenu = false
+                                infoDialog = "الإعدادات" to "إصدار التطبيق 0.2.0. الواجهة حالياً باللغة العربية وباتجاه RTL. إعدادات النسخ الاحتياطي والمزامنة السحابية غير مفعّلة حفاظاً على خصوصية البيانات."
+                            }
                             Spacer(Modifier.weight(1f))
                             HorizontalDivider(color = Border)
-                            DrawerOption("حول مُستندي") { showMenu = false }
+                            DrawerOption("حول مُستندي") {
+                                showMenu = false
+                                infoDialog = "حول مُستندي" to "مُستندي تطبيق محلي لتنظيم ملفات الأشخاص وبياناتهم ومرفقاتهم، مع البحث العربي واستخراج النصوص من المستندات على الجهاز."
+                            }
                         }
                     }
                 }
             }
         }
+        if (infoDialog != null) AlertDialog(
+            onDismissRequest = { infoDialog = null },
+            title = { Text(infoDialog!!.first) },
+            text = { Text(infoDialog!!.second) },
+            confirmButton = { TextButton(onClick = { infoDialog = null }) { Text("حسناً", color = Green) } }
+        )
         if (addPerson) AlertDialog(
             onDismissRequest = { addPerson = false; personName = ""; editingPersonId = null },
             title = { Text(if (editingPersonId == null) "إضافة شخص" else "تعديل بيانات الشخص") },
