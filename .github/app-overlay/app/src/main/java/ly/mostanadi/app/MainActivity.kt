@@ -14,7 +14,10 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
+import androidx.biometric.BiometricManager
+import androidx.biometric.BiometricPrompt
+import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -71,7 +74,7 @@ internal data class DocumentRow(val id: Long, val personId: Long, val personName
 private data class ExtractedPreview(val personId: Long, val fileName: String, val text: String)
 private class VaultReadException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         val splashStartedAt = android.os.SystemClock.uptimeMillis()
@@ -304,6 +307,7 @@ private fun MostanadiApp(store: SecureStore) {
     var editingPersonId by remember { mutableStateOf<Long?>(null) }
     var editingRecordId by remember { mutableStateOf<Long?>(null) }
     var infoDialog by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var showSettings by remember { mutableStateOf(false) }
     var personName by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
@@ -320,6 +324,60 @@ private fun MostanadiApp(store: SecureStore) {
     var pendingDeleteRecordId by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
+    val activity = context as FragmentActivity
+    val settingsPrefs = remember { context.getSharedPreferences("mostanadi_settings", Context.MODE_PRIVATE) }
+    val initiallyBiometricEnabled = remember { settingsPrefs.getBoolean("biometric_enabled", false) }
+    var biometricEnabled by remember { mutableStateOf(initiallyBiometricEnabled) }
+    var appUnlocked by remember { mutableStateOf(!initiallyBiometricEnabled) }
+    var biometricMessage by remember { mutableStateOf("") }
+    var biometricAction by remember { mutableStateOf<String?>(null) }
+    val biometricPrompt = remember(activity) {
+        BiometricPrompt(activity, ContextCompat.getMainExecutor(activity), object : BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                when (biometricAction) {
+                    "enable" -> {
+                        settingsPrefs.edit().putBoolean("biometric_enabled", true).apply()
+                        biometricEnabled = true
+                        appUnlocked = true
+                        biometricMessage = "تم تفعيل قفل البصمة بنجاح."
+                    }
+                    "disable" -> {
+                        settingsPrefs.edit().putBoolean("biometric_enabled", false).apply()
+                        biometricEnabled = false
+                        appUnlocked = true
+                        biometricMessage = "تم إيقاف قفل البصمة."
+                    }
+                    else -> appUnlocked = true
+                }
+                biometricAction = null
+            }
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                biometricAction = null
+                biometricMessage = "لم يكتمل التحقق: $errString"
+            }
+            override fun onAuthenticationFailed() {
+                biometricMessage = "لم يتم التعرف على البصمة. حاول مرة أخرى."
+            }
+        })
+    }
+    val biometricAvailable = remember(context) {
+        BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
+    }
+    val biometricPromptInfo = remember {
+        BiometricPrompt.PromptInfo.Builder()
+            .setTitle("فتح مُستندي")
+            .setSubtitle("استخدم بصمة الإصبع للتحقق من هويتك")
+            .setNegativeButtonText("إلغاء")
+            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .build()
+    }
+    val requestBiometric = {
+        if (biometricAvailable) biometricPrompt.authenticate(biometricPromptInfo)
+        else biometricMessage = "لا توجد بصمة قوية مسجلة على الجهاز. سجّل بصمتك من إعدادات الهاتف أولاً."
+    }
+    LaunchedEffect(initiallyBiometricEnabled) {
+        if (initiallyBiometricEnabled) requestBiometric()
+    }
     val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && active != null) {
             val permissionGranted = runCatching {
@@ -728,6 +786,12 @@ private fun MostanadiApp(store: SecureStore) {
                             label = { Text("الرئيسية") }
                         )
                         NavigationBarItem(
+                            selected = active == null && section == "people",
+                            onClick = { active = null; section = "people"; showMenu = false },
+                            icon = { Icon(Icons.Default.Person, contentDescription = null) },
+                            label = { Text("إدارة الأشخاص") }
+                        )
+                        NavigationBarItem(
                             selected = active == null && section == "documents",
                             onClick = { active = null; section = "documents"; showMenu = false },
                             icon = { Icon(Icons.Default.Description, contentDescription = null) },
@@ -765,7 +829,8 @@ private fun MostanadiApp(store: SecureStore) {
                             }
                             DrawerOption("الإعدادات") {
                                 showMenu = false
-                                infoDialog = "الإعدادات" to "إصدار التطبيق 0.2.0. الواجهة حالياً باللغة العربية وباتجاه RTL. إعدادات النسخ الاحتياطي والمزامنة السحابية غير مفعّلة حفاظاً على خصوصية البيانات."
+                                showSettings = true
+                                biometricMessage = ""
                             }
                             Spacer(Modifier.weight(1f))
                             HorizontalDivider(color = Border)
@@ -778,6 +843,52 @@ private fun MostanadiApp(store: SecureStore) {
                 }
             }
         }
+        if (biometricEnabled && !appUnlocked) {
+            Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(28.dp)) {
+                    Icon(Icons.Default.Lock, contentDescription = null, tint = Green, modifier = Modifier.size(46.dp))
+                    Text("مُستندي محمي", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
+                    Text("تحقق بالبصمة لعرض ملفاتك وبياناتك.", color = Muted)
+                    Button(onClick = { requestBiometric() }) { Text("فتح بالبصمة") }
+                    if (biometricMessage.isNotBlank()) Text(biometricMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        if (showSettings) AlertDialog(
+            onDismissRequest = { showSettings = false; biometricMessage = "" },
+            title = { Text("الإعدادات") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Text("الحماية", color = Ink, fontWeight = FontWeight.Bold)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("قفل التطبيق بالبصمة", color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text(if (biometricEnabled) "سيُطلب التحقق عند فتح التطبيق." else "فعّل الخيار لحماية ملفاتك بالبصمة.", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Switch(checked = biometricEnabled, onCheckedChange = { enable ->
+                            biometricMessage = ""
+                            if (!biometricAvailable) {
+                                biometricMessage = "جهازك لا يحتوي على بصمة قوية مسجلة. أضف بصمة من إعدادات الهاتف أولاً."
+                            } else {
+                                biometricAction = if (enable) "enable" else "disable"
+                                biometricPrompt.authenticate(
+                                    BiometricPrompt.PromptInfo.Builder()
+                                        .setTitle(if (enable) "تفعيل قفل البصمة" else "إيقاف قفل البصمة")
+                                        .setSubtitle("أكد هويتك بالبصمة للمتابعة")
+                                        .setNegativeButtonText("إلغاء")
+                                        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                                        .build()
+                                )
+                            }
+                        })
+                    }
+                    if (biometricMessage.isNotBlank()) Text(biometricMessage, color = if (biometricMessage.startsWith("تم")) Green else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                    HorizontalDivider(color = Border)
+                    Text("إصدار التطبيق 0.4.0", color = Muted, style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { showSettings = false; biometricMessage = "" }) { Text("تم", color = Green) } }
+        )
         if (infoDialog != null) AlertDialog(
             onDismissRequest = { infoDialog = null },
             title = { Text(infoDialog!!.first) },
