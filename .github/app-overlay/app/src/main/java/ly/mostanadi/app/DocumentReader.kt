@@ -1,7 +1,13 @@
 package ly.mostanadi.app
+
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Rect
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -10,51 +16,259 @@ import com.tom_roush.pdfbox.text.PDFTextStripper
 import com.googlecode.tesseract.android.TessBaseAPI
 import java.io.File
 import java.io.FileOutputStream
-data class ExtractedField(val label:String,val value:String)
-object DocumentReader {
- suspend fun extract(context:Context,uri:Uri):String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-  val pdf=context.contentResolver.getType(uri).orEmpty().contains("pdf",true)||uri.toString().lowercase().endsWith(".pdf")
-  val text=if(pdf) extractPdfText(context,uri) else ""
-  if(text.length>=80) text else listOf(text,if(pdf) ocrPdf(context,uri) else ocrImage(context,uri)).filter{it.isNotBlank()}.joinToString("\n\n")
- }
- private fun extractPdfText(c:Context,u:Uri):String=try { PDFBoxResourceLoader.init(c); c.contentResolver.openInputStream(u)?.use{PDDocument.load(it).use{d->PDFTextStripper().getText(d).orEmpty()}}.orEmpty() }catch(_:Exception){""}
- private fun dataPath(c:Context):String {
-  val root=File(c.filesDir,"mostanadi-ocr"); val dir=File(root,"tessdata"); dir.mkdirs()
-  listOf("ara","eng","osd").forEach{lang->val f=File(dir,"$lang.traineddata");if(!f.exists())c.assets.open("tessdata/$lang.traineddata").use{input->FileOutputStream(f).use{input.copyTo(it)}}}
-  return root.absolutePath
- }
- private fun recognize(c:Context,b:Bitmap):String { val api=TessBaseAPI(); return try{if(!api.init(dataPath(c),"ara+eng"))return "";api.setImage(b);api.utF8Text.orEmpty()}finally{api.recycle()} }
- private fun ocrImage(c:Context,u:Uri):String { val b=c.contentResolver.openInputStream(u)?.use{BitmapFactory.decodeStream(it)}?:return "";return try{recognize(c,b)}finally{b.recycle()} }
- private fun ocrPdf(c:Context,u:Uri):String {
-  val pfd=c.contentResolver.openFileDescriptor(u,"r")?:return "";val out=mutableListOf<String>()
-  pfd.use{fd->PdfRenderer(fd).use{r->for(i in 0 until minOf(r.pageCount,20)){r.openPage(i).use{p->
-   val scale=minOf(2.2f,1800f/p.width.coerceAtLeast(1));val b=Bitmap.createBitmap((p.width*scale).toInt().coerceAtLeast(1),(p.height*scale).toInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888)
-   try{b.eraseColor(android.graphics.Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);recognize(c,b).takeIf{it.isNotBlank()}?.let{out+="صفحة ${i+1}\n$it"}}finally{b.recycle()}
-  }}}};return out.joinToString("\n\n")
- }
- private fun latinDigits(input: String): String = input.map { ch ->
-  when (ch.code) {
-   in 0x0660..0x0669 -> ('0'.code + ch.code - 0x0660).toChar()
-   in 0x06F0..0x06F9 -> ('0'.code + ch.code - 0x06F0).toChar()
-   else -> ch
-  }
- }.joinToString("")
 
- fun fields(t:String):List<ExtractedField>{
-  val source=latinDigits(t)
-  val o=mutableListOf<ExtractedField>()
-  fun a(l:String,r:Regex){
-   val v=r.find(source)?.groupValues?.getOrNull(1)?.trim()?.trim(':','-',' ')
-   if(!v.isNullOrBlank()&&v.length in 2..80&&o.none{it.label==l})o+=ExtractedField(l,v)
-  }
-  a("رقم الجواز",Regex("(?i)(?:passport\\s*(?:no|number)?|رقم\\s*الجواز|رقم\\s*جواز\\s*السفر|الباسبور)\\s*[:：#-]?\\s*([A-Z0-9]{6,12})"))
-  a("الاسم",Regex("(?i)(?:full\\s*name|name|الاسم\\s*الكامل|الاسم)\\s*[:：-]\\s*([^\\n]{3,70})"))
-  a("رقم الهاتف",Regex("(?i)(?:phone|mobile|telephone|رقم\\s*(?:الهاتف|التلفون|التليفون)|الهاتف|التلفون)\\s*[:：#-]?\\s*([+0-9][0-9 ()-]{6,18})"))
-  a("العنوان",Regex("(?i)(?:address|عنوان\\s*السكن|العنوان)\\s*[:：-]\\s*([^\\n]{3,80})"))
-  a("تاريخ الإصدار",Regex("(?i)(?:date\\s*of\\s*issue|issue\\s*date|تاريخ\\s*الإصدار|تاريخ\\s*الاصدار)\\s*[:：-]\\s*([^\\n]{4,30})"))
-  a("تاريخ الانتهاء",Regex("(?i)(?:date\\s*of\\s*expiry|expiry\\s*date|تاريخ\\s*الانتهاء|تاريخ\\s*الإنتهاء)\\s*[:：-]\\s*([^\\n]{4,30})"))
-  a("تاريخ الميلاد",Regex("(?i)(?:date\\s*of\\s*birth|birth\\s*date|تاريخ\\s*الميلاد)\\s*[:：-]\\s*([^\\n]{4,30})"))
-  a("الرقم الوطني",Regex("(?i)(?:national\\s*(?:id|number)|الرقم\\s*الوطني|رقم\\s*وطني)\\s*[:：-]\\s*([0-9]{8,14})"))
-  return o
- }
+data class ExtractedField(val label: String, val value: String)
+
+object DocumentReader {
+    suspend fun extract(context: Context, uri: Uri): String =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val isPdf = context.contentResolver.getType(uri).orEmpty().contains("pdf", true) ||
+                uri.toString().lowercase().endsWith(".pdf")
+            val embeddedText = if (isPdf) extractPdfText(context, uri) else ""
+            // Always OCR PDFs as well: a PDF may contain a short or incomplete text layer
+            // while its scanned passport page still has the MRZ at the bottom.
+            val imageText = if (isPdf) ocrPdf(context, uri) else ocrImage(context, uri)
+            listOf(embeddedText, imageText)
+                .map(String::trim)
+                .filter(String::isNotBlank)
+                .distinct()
+                .joinToString("\n\n")
+        }
+
+    private fun extractPdfText(context: Context, uri: Uri): String = try {
+        PDFBoxResourceLoader.init(context)
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            PDDocument.load(input).use { document ->
+                PDFTextStripper().getText(document).orEmpty()
+            }
+        }.orEmpty()
+    } catch (_: Exception) {
+        ""
+    }
+
+    private fun dataPath(context: Context): String {
+        val root = File(context.filesDir, "mostanadi-ocr")
+        val directory = File(root, "tessdata")
+        directory.mkdirs()
+        listOf("ara", "eng", "osd").forEach { language ->
+            val file = File(directory, "$language.traineddata")
+            if (!file.exists()) {
+                context.assets.open("tessdata/$language.traineddata").use { input ->
+                    FileOutputStream(file).use(input::copyTo)
+                }
+            }
+        }
+        return root.absolutePath
+    }
+
+    private fun recognize(context: Context, bitmap: Bitmap, languages: String): String {
+        val api = TessBaseAPI()
+        return try {
+            if (!api.init(dataPath(context), languages)) return ""
+            api.setImage(bitmap)
+            api.utF8Text.orEmpty()
+        } finally {
+            api.recycle()
+        }
+    }
+
+    private fun enhanceForOcr(source: Bitmap): Bitmap {
+        val maxDimension = maxOf(source.width, source.height)
+        val scale = minOf(2.0f, 2600f / maxDimension.coerceAtLeast(1))
+        val scaled = if (scale > 1.05f) {
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * scale).toInt().coerceAtLeast(1),
+                (source.height * scale).toInt().coerceAtLeast(1),
+                true
+            )
+        } else source
+        val gray = Bitmap.createBitmap(scaled.width, scaled.height, Bitmap.Config.ARGB_8888)
+        val matrix = ColorMatrix().apply {
+            setSaturation(0f)
+            val contrast = 1.22f
+            val offset = 128f * (1f - contrast)
+            set(floatArrayOf(
+                contrast, 0f, 0f, 0f, offset,
+                0f, contrast, 0f, 0f, offset,
+                0f, 0f, contrast, 0f, offset,
+                0f, 0f, 0f, 1f, 0f
+            ))
+        }
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(matrix)
+        }
+        Canvas(gray).drawBitmap(scaled, 0f, 0f, paint)
+        if (scaled !== source) scaled.recycle()
+        return gray
+    }
+
+    private fun ocrBitmap(context: Context, bitmap: Bitmap): String {
+        val results = mutableListOf<String>()
+        runCatching { recognize(context, bitmap, "ara+eng") }
+            .getOrNull()?.takeIf(String::isNotBlank)?.let(results::add)
+
+        val enhanced = runCatching { enhanceForOcr(bitmap) }.getOrNull()
+        if (enhanced != null) {
+            try {
+                runCatching { recognize(context, enhanced, "ara+eng") }
+                    .getOrNull()?.takeIf(String::isNotBlank)?.let(results::add)
+                // Passport MRZ uses Latin capital letters and digits. OCRing the lower
+                // strip with English only avoids Arabic-model interference.
+                val top = (enhanced.height * 0.58f).toInt().coerceIn(0, enhanced.height - 1)
+                val mrzHeight = enhanced.height - top
+                if (mrzHeight > 20) {
+                    val mrz = Bitmap.createBitmap(enhanced, 0, top, enhanced.width, mrzHeight)
+                    try {
+                        runCatching { recognize(context, mrz, "eng") }
+                            .getOrNull()?.takeIf(String::isNotBlank)?.let(results::add)
+                    } finally {
+                        mrz.recycle()
+                    }
+                }
+            } finally {
+                enhanced.recycle()
+            }
+        }
+        return results.distinct().joinToString("\n")
+    }
+
+    private fun decodeSampledBitmap(context: Context, uri: Uri): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, bounds)
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 2400 || bounds.outHeight / sample > 2400) {
+            sample *= 2
+        }
+        val options = BitmapFactory.Options().apply { inSampleSize = sample }
+        return context.contentResolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, options)
+        }
+    }
+
+    private fun ocrImage(context: Context, uri: Uri): String {
+        val bitmap = decodeSampledBitmap(context, uri) ?: return ""
+        return try {
+            ocrBitmap(context, bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    private fun ocrPdf(context: Context, uri: Uri): String {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return ""
+        val pages = mutableListOf<String>()
+        descriptor.use { fd ->
+            PdfRenderer(fd).use { renderer ->
+                for (index in 0 until minOf(renderer.pageCount, 20)) {
+                    renderer.openPage(index).use { page ->
+                        val scale = minOf(2.4f, 2200f / page.width.coerceAtLeast(1))
+                        val bitmap = Bitmap.createBitmap(
+                            (page.width * scale).toInt().coerceAtLeast(1),
+                            (page.height * scale).toInt().coerceAtLeast(1),
+                            Bitmap.Config.ARGB_8888
+                        )
+                        try {
+                            bitmap.eraseColor(android.graphics.Color.WHITE)
+                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                            ocrBitmap(context, bitmap).takeIf(String::isNotBlank)?.let {
+                                pages += "صفحة ${index + 1}\n$it"
+                            }
+                        } finally {
+                            bitmap.recycle()
+                        }
+                    }
+                }
+            }
+        }
+        return pages.joinToString("\n\n")
+    }
+
+    private fun latinDigits(input: String): String = input.map { character ->
+        when (character.code) {
+            in 0x0660..0x0669 -> ('0'.code + character.code - 0x0660).toChar()
+            in 0x06F0..0x06F9 -> ('0'.code + character.code - 0x06F0).toChar()
+            else -> character
+        }
+    }.joinToString("")
+
+    private fun passportNumberFromMrz(text: String): String? {
+        val lines = text.uppercase()
+            .lineSequence()
+            .map { it.replace(Regex("[^A-Z0-9<]"), "") }
+            .filter { it.length >= 25 }
+            .toList()
+
+        for (index in lines.indices) {
+            val line = lines[index]
+            val isPassportLine = line.startsWith("P<") || line.startsWith("P") && line.contains("LBY")
+            val next = if (isPassportLine && index + 1 < lines.size) lines[index + 1] else line
+            if (isPassportLine || next.contains("LBY") && next.length >= 30) {
+                val candidate = next.take(9).replace("<", "").filter { it.isLetterOrDigit() }
+                if (candidate.length in 6..9 && candidate.any(Char::isDigit)) return candidate
+            }
+        }
+        return null
+    }
+
+    fun fields(text: String): List<ExtractedField> {
+        val source = latinDigits(text)
+        val output = mutableListOf<ExtractedField>()
+
+        fun add(label: String, value: String?) {
+            val clean = value?.trim()?.trim(':', '-', ' ', '<')?.replace(Regex("\\s+"), "")
+            if (!clean.isNullOrBlank() && clean.length in 2..80 &&
+                output.none { it.label == label }) {
+                output += ExtractedField(label, clean)
+            }
+        }
+
+        // Parse the passport MRZ before other numeric fields. A TD3 passport's
+        // document number occupies the first nine characters of MRZ line two.
+        add("رقم الجواز", passportNumberFromMrz(source))
+
+        val passportMatch = Regex(
+            "(?i)(?:passport\\s*(?:no\\.?|number|#)?|رقم\\s*(?:جواز\\s*السفر|الجواز)|جواز\\s*السفر|الباسبور)\\s*[:：#-]?\\s*([A-Z0-9][A-Z0-9 -]{4,12})"
+        ).find(source)?.groupValues?.getOrNull(1)?.replace(Regex("[^A-Za-z0-9]"), "")
+        if (output.none { it.label == "رقم الجواز" }) {
+            add("رقم الجواز", passportMatch?.takeIf { it.length in 6..9 })
+        }
+
+        fun capture(label: String, regex: Regex) {
+            add(label, regex.find(source)?.groupValues?.getOrNull(1))
+        }
+
+        capture(
+            "الاسم",
+            Regex("(?i)(?:full\\s*name|name|الاسم\\s*الكامل|الاسم)\\s*[:：-]\\s*([^\\n]{3,70})")
+        )
+        capture(
+            "رقم الهاتف",
+            Regex("(?i)(?:phone|mobile|telephone|رقم\\s*(?:الهاتف|التلفون|التليفون)|الهاتف|التلفون)\\s*[:：#-]?\\s*([+0-9][0-9 ()-]{6,18})")
+        )
+        capture(
+            "العنوان",
+            Regex("(?i)(?:address|عنوان\\s*السكن|العنوان)\\s*[:：-]\\s*([^\\n]{3,80})")
+        )
+        capture(
+            "تاريخ الإصدار",
+            Regex("(?i)(?:date\\s*of\\s*issue|issue\\s*date|تاريخ\\s*الإصدار|تاريخ\\s*الاصدار)\\s*[:：-]\\s*([^\\n]{4,30})")
+        )
+        capture(
+            "تاريخ الانتهاء",
+            Regex("(?i)(?:date\\s*of\\s*expiry|expiry\\s*date|تاريخ\\s*الانتهاء|تاريخ\\s*الإنتهاء)\\s*[:：-]\\s*([^\\n]{4,30})")
+        )
+        capture(
+            "تاريخ الميلاد",
+            Regex("(?i)(?:date\\s*of\\s*birth|birth\\s*date|تاريخ\\s*الميلاد)\\s*[:：-]\\s*([^\\n]{4,30})")
+        )
+        capture(
+            "الرقم الوطني",
+            Regex("(?i)(?:national\\s*(?:id|number)|الرقم\\s*الوطني|رقم\\s*وطني)\\s*[:：-]\\s*([0-9]{8,14})")
+        )
+        return output
+    }
 }
