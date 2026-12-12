@@ -1,6 +1,8 @@
 package ly.mostanadi.app
 
 import android.content.ContentValues
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
@@ -194,7 +197,7 @@ private fun MostanadiApp(store: SecureStore) {
             } else {
                 val found = records.filter { matchesVoiceRequest(spoken, it) }
                 voiceResultIds = found.map { it.id }.toSet()
-                voiceStatus = if (found.isEmpty()) "لم أعثر على مستند مطابق في ملف ${active?.name}. جرّب كتابة اسم المستند أو قل نوعه بوضوح." else "فهمت طلبك: $spoken — عثرت على ${found.size} نتيجة."
+                voiceStatus = if (found.isEmpty()) "لم أعثر على معلومة مطابقة في ملف ${active?.name}. جرّب صياغة السؤال بطريقة أخرى." else "تم البحث في ملف ${active?.name}، وعثرت على ${found.size} نتيجة."
                 search = spoken
             }
         } else {
@@ -308,28 +311,33 @@ private fun MostanadiApp(store: SecureStore) {
                                 Text(voiceStatus, color = Green, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
                             }
                             Spacer(Modifier.height(16.dp))
-                            Text("البيانات والمعلومات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(if (search.isBlank()) "اسأل عن معلومة" else "نتائج البحث", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(10.dp))
-                            val shown = if (voiceResultIds != null) records.filter { it.id in voiceResultIds!! } else records.filter { it.label.contains(search, true) || it.value.contains(search, true) }
-                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(shown, key = { it.id }) { item ->
-                                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                                        Row(Modifier.fillMaxWidth().clickable(enabled = item.label.startsWith("مرفق:")) { if (item.label.startsWith("مرفق:")) runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(item.value), if (item.label.endsWith(".pdf", true)) "application/pdf" else "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
-                                            Column(Modifier.weight(1f)) {
-                                                Text(item.label, color = Green, fontWeight = FontWeight.SemiBold)
-                                                Spacer(Modifier.height(5.dp))
-                                                Text(if (item.label.startsWith("مرفق:")) "اضغط لفتح المرفق" else item.value, color = Ink)
-                                            }
-                                            IconButton(onClick = { store.deleteRecord(item.id); records = store.records(active!!.id) }) {
-                                                Icon(Icons.Default.Delete, "حذف", tint = Muted)
+                            val shown = if (search.isBlank()) emptyList() else if (voiceResultIds != null) records.filter { it.id in voiceResultIds!! } else records.filter { it.label.contains(search, true) || itemMatchesQuestion(search, it) }
+                            if (search.isBlank()) {
+                                EmptyTile("بيانات هذا الملف خاصة", "اكتب سؤالك أو استخدم الميكروفون. لن نعرض السجلات المحفوظة كلها.")
+                            } else if (shown.isEmpty()) {
+                                EmptyTile("لم نعثر على إجابة", "جرّب سؤالاً مثل: ما رقم الهاتف؟ أو ما الرقم الوطني؟")
+                            } else {
+                                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    items(shown, key = { it.id }) { item ->
+                                        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                                            Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(item.label, color = Green, fontWeight = FontWeight.SemiBold)
+                                                    Spacer(Modifier.height(5.dp))
+                                                    Text(item.value, color = Ink)
+                                                }
+                                                if (isCopyField(item.label)) {
+                                                    IconButton(onClick = {
+                                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                                        clipboard.setPrimaryClip(ClipData.newPlainText(item.label, item.value))
+                                                    }) { Icon(Icons.Default.ContentCopy, "نسخ ${item.label}", tint = Green) }
+                                                }
                                             }
                                         }
                                     }
                                 }
-                            }
-                            if (records.isEmpty()) {
-                                Spacer(Modifier.height(20.dp))
-                                EmptyTile("لا توجد بيانات بعد", "أضف أول معلومة لهذا الشخص.")
                             }
                         }
                     }
@@ -464,6 +472,21 @@ private fun normalizeArabic(input: String): String = input.lowercase()
     .replace("ئ", "ي")
     .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
     .replace(Regex("""\s+"""), " ").trim()
+
+private fun isCopyField(label: String): Boolean {
+    val key = normalizeArabic(label)
+    return key.contains("رقم الهاتف") || key.contains("رقم التلفون") || key.contains("رقم التليفون") ||
+        key.contains("الرقم الوطني") || key.contains("رقم وطني")
+}
+
+private fun itemMatchesQuestion(question: String, row: DataRow): Boolean {
+    val q = normalizeArabic(question)
+    val label = normalizeArabic(row.label)
+    if ((q.contains("هاتف") || q.contains("تلفون") || q.contains("تليفون") || q.contains("موبايل")) &&
+        (label.contains("هاتف") || label.contains("تلفون") || label.contains("تليفون") || label.contains("موبايل"))) return true
+    if ((q.contains("وطني") || q.contains("رقم شخصي")) && (label.contains("وطني") || label.contains("رقم شخصي"))) return true
+    return matchesVoiceRequest(question, row)
+}
 
 private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean {
     val q = normalizeArabic(spoken)
