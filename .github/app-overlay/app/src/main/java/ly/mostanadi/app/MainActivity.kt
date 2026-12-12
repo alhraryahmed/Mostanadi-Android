@@ -412,8 +412,8 @@ private fun normalizeArabic(input: String): String = input.lowercase()
     .replace("ى", "ي")
     .replace("ؤ", "و")
     .replace("ئ", "ي")
-    .replace(Regex("[^\p{L}\p{N}\s]"), " ")
-    .replace(Regex("\s+"), " ").trim()
+    .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
+    .replace(Regex("""\s+"""), " ").trim()
 
 private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean {
     val q = normalizeArabic(spoken)
