@@ -47,8 +47,8 @@ internal object ArabicSearch {
             .replace("ئ", "ي")
             .replace("گ", "ك")
             .replace("ڤ", "ف")
-            .replace(Regex("""[^\\p{L}\\p{N}\\s]"""), " ")
-            .replace(Regex("""\\s+"""), " ")
+            .replace(Regex("[^\\\\p{L}\\\\p{N}\\\\s]"), " ")
+            .replace(Regex("\\\\s+"), " ")
             .trim()
     }
 
