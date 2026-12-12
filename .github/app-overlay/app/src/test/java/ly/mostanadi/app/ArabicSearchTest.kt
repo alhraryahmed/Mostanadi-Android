@@ -45,6 +45,26 @@ class ArabicSearchTest {
         assertFalse(ArabicSearch.matches(question, "تاريخ الميلاد", "1990/01/01"))
     }
 
+
+    @Test
+    fun speechAlternativesPreferTheCandidateWithMostRequestedFields() {
+        val alternatives = listOf(
+            "ابعتلي الرقم الوطني",
+            "ابعتلي الرقم الوطني ورقم التلفون",
+            "رقم التلفون"
+        )
+        assertEquals("ابعتلي الرقم الوطني ورقم التلفون", ArabicSearch.bestVoiceQuery(alternatives))
+        assertEquals(2, ArabicSearch.requestedIntentCount("ابعتلي الرقم الوطني ورقم التلفون"))
+    }
+
+    @Test
+    fun multiFieldRequestMatchesBothNationalIdAndPhoneButNotBirthDate() {
+        val question = "ابعتلي الرقم الوطني ورقم التليفون"
+        assertTrue(ArabicSearch.matches(question, "الرقم الوطني", "123456789012"))
+        assertTrue(ArabicSearch.matches(question, "رقم الهاتف", "0912345678"))
+        assertFalse(ArabicSearch.matches(question, "تاريخ الميلاد", "2000/01/01"))
+    }
+
     @Test
     fun doesNotMatchUnrelatedField() {
         assertFalse(ArabicSearch.matches("شن رقم التلفون؟", "تاريخ الميلاد", "1990/01/01"))
