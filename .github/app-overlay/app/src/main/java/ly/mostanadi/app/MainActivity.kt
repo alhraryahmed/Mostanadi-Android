@@ -57,12 +57,16 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class PersonRow(val id: Long, val name: String)
-private data class DataRow(val id: Long, val label: String, val value: String)
+private data class PersonRow(val id: Long, val name: String, val unreadable: Boolean = false)
+private data class DataRow(val id: Long, val label: String, val value: String, val unreadable: Boolean = false)
+private data class ExtractedPreview(val personId: Long, val fileName: String, val text: String)
+private class VaultReadException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep sensitive document screens out of screenshots and non-secure displays.
+        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val store = SecureStore(this)
         setContent { MostanadiApp(store) }
     }
@@ -91,29 +95,54 @@ private object VaultCipher {
         return Base64.encodeToString(combined, Base64.NO_WRAP)
     }
     fun open(value: String): String {
-        val bytes = Base64.decode(value, Base64.NO_WRAP)
-        val buffer = ByteBuffer.wrap(bytes)
-        val ivSize = buffer.int
-        require(ivSize in 12..16)
-        val iv = ByteArray(ivSize).also { buffer.get(it) }
-        val encrypted = ByteArray(buffer.remaining()).also { buffer.get(it) }
-        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
-        return String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        try {
+            val bytes = Base64.decode(value, Base64.NO_WRAP)
+            if (bytes.size < 4 + 12 + 16) throw IllegalArgumentException("Encrypted payload is too short")
+            val buffer = ByteBuffer.wrap(bytes)
+            val ivSize = buffer.int
+            if (ivSize !in 12..16 || buffer.remaining() < ivSize + 16) {
+                throw IllegalArgumentException("Invalid AES-GCM payload")
+            }
+            val iv = ByteArray(ivSize).also { buffer.get(it) }
+            val encrypted = ByteArray(buffer.remaining()).also { buffer.get(it) }
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            return String(cipher.doFinal(encrypted), Charsets.UTF_8)
+        } catch (e: Exception) {
+            throw VaultReadException(
+                "تعذر فك تشفير البيانات المحفوظة. لم يتم استبدالها أو حذفها.",
+                e
+            )
+        }
     }
 }
 
-private class SecureStore(context: Context) : SQLiteOpenHelper(context, "mostanadi_secure.db", null, 1) {
+private class SecureStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "mostanadi_secure.db", null, 1) {
+    private val appContext = context.applicationContext
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        super.onConfigure(db)
+        db.setForeignKeyConstraintsEnabled(true)
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
         db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL, label TEXT NOT NULL, value TEXT NOT NULL, FOREIGN KEY(person_id) REFERENCES people(id) ON DELETE CASCADE)")
-        db.execSQL("PRAGMA foreign_keys=ON")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {}
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        // No schema changes are required for the current version.
+    }
     fun people(): List<PersonRow> {
         val out = mutableListOf<PersonRow>()
         readableDatabase.rawQuery("SELECT id,name FROM people ORDER BY id DESC", null).use { c ->
-            while (c.moveToNext()) out += PersonRow(c.getLong(0), VaultCipher.open(c.getString(1)))
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val decoded = runCatching { VaultCipher.open(c.getString(1)) }
+                out += decoded.fold(
+                    onSuccess = { PersonRow(id, it) },
+                    onFailure = { PersonRow(id, "تعذرت قراءة بيانات هذا الشخص (يمكن حذف السجل)", true) }
+                )
+            }
         }
         return out
     }
@@ -122,18 +151,57 @@ private class SecureStore(context: Context) : SQLiteOpenHelper(context, "mostana
             put("name", VaultCipher.seal(name.trim()))
         })
     }
+    private fun attachmentUris(personId: Long? = null): Set<Uri> {
+        val out = linkedSetOf<Uri>()
+        val sql = if (personId == null) "SELECT label,value FROM records" else "SELECT label,value FROM records WHERE person_id=?"
+        val args = if (personId == null) null else arrayOf(personId.toString())
+        readableDatabase.rawQuery(sql, args).use { c ->
+            while (c.moveToNext()) {
+                val label = runCatching { VaultCipher.open(c.getString(0)) }.getOrNull().orEmpty()
+                if (label.startsWith("مرفق:")) {
+                    runCatching { Uri.parse(VaultCipher.open(c.getString(1))) }.getOrNull()?.let(out::add)
+                }
+            }
+        }
+        return out
+    }
+
+    private fun releaseUnusedAttachmentPermissions(candidates: Set<Uri>) {
+        if (candidates.isEmpty()) return
+        val stillUsed = attachmentUris()
+        candidates.filterNot { it in stillUsed }.forEach { uri ->
+            runCatching {
+                appContext.contentResolver.releasePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+    }
+
     fun deletePerson(id: Long) {
+        val attachments = attachmentUris(id)
         writableDatabase.beginTransaction()
         try {
             writableDatabase.delete("records", "person_id=?", arrayOf(id.toString()))
             writableDatabase.delete("people", "id=?", arrayOf(id.toString()))
             writableDatabase.setTransactionSuccessful()
         } finally { writableDatabase.endTransaction() }
+        releaseUnusedAttachmentPermissions(attachments)
     }
+
     fun records(personId: Long): List<DataRow> {
         val out = mutableListOf<DataRow>()
         readableDatabase.rawQuery("SELECT id,label,value FROM records WHERE person_id=? ORDER BY id DESC", arrayOf(personId.toString())).use { c ->
-            while (c.moveToNext()) out += DataRow(c.getLong(0), VaultCipher.open(c.getString(1)), VaultCipher.open(c.getString(2)))
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                val label = runCatching { VaultCipher.open(c.getString(1)) }
+                val value = runCatching { VaultCipher.open(c.getString(2)) }
+                out += if (label.isSuccess && value.isSuccess) {
+                    DataRow(id, label.getOrThrow(), value.getOrThrow())
+                } else {
+                    DataRow(id, "تعذر فك تشفير هذا السجل", "البيانات الأصلية لم تُحذف.", true)
+                }
+            }
         }
         return out
     }
@@ -142,7 +210,18 @@ private class SecureStore(context: Context) : SQLiteOpenHelper(context, "mostana
             put("person_id", personId); put("label", VaultCipher.seal(label.trim())); put("value", VaultCipher.seal(value.trim()))
         })
     }
-    fun deleteRecord(id: Long) { writableDatabase.delete("records", "id=?", arrayOf(id.toString())) }
+    fun deleteRecord(id: Long) {
+        val attachment = readableDatabase.rawQuery(
+            "SELECT label,value FROM records WHERE id=?", arrayOf(id.toString())
+        ).use { c ->
+            if (c.moveToFirst()) {
+                val label = runCatching { VaultCipher.open(c.getString(0)) }.getOrNull().orEmpty()
+                if (label.startsWith("مرفق:")) runCatching { Uri.parse(VaultCipher.open(c.getString(1))) }.getOrNull() else null
+            } else null
+        }
+        writableDatabase.delete("records", "id=?", arrayOf(id.toString()))
+        if (attachment != null) releaseUnusedAttachmentPermissions(setOf(attachment))
+    }
 }
 
 private val Green = Color(0xFF245B49)
@@ -167,12 +246,18 @@ private fun MostanadiApp(store: SecureStore) {
     var voiceResultIds by remember { mutableStateOf<Set<Long>?>(null) }
     var voiceStatus by remember { mutableStateOf("") }
     var attachmentStatus by remember { mutableStateOf("") }
-    var extractionPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var extractionPreview by remember { mutableStateOf<ExtractedPreview?>(null) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && active != null) {
-            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            val permissionGranted = runCatching {
+                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }.isSuccess
+            if (!permissionGranted) {
+                attachmentStatus = "تعذر تثبيت صلاحية قراءة الملف. لم تتم إضافة المرفق حتى لا يصبح رابطاً غير صالح لاحقاً."
+                return@rememberLauncherForActivityResult
+            }
             val ownerId = active!!.id
             val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
                 val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (i >= 0 && c.moveToFirst()) c.getString(i) else null
@@ -182,8 +267,14 @@ private fun MostanadiApp(store: SecureStore) {
             attachmentStatus = "جارٍ قراءة المستند محلياً: $displayName"
             scope.launch {
                 val extracted = withContext(Dispatchers.IO) { runCatching { DocumentReader.extract(context, uri) }.getOrElse { "" } }
-                if (extracted.isBlank()) attachmentStatus = "تم حفظ الملف، لكن تعذرت قراءة النص. قد يكون محمياً أو صورته غير واضحة."
-                else { extractionPreview = displayName to extracted; attachmentStatus = "اكتملت القراءة. راجع النص قبل الحفظ." }
+                if (active?.id != ownerId) {
+                    attachmentStatus = "اكتملت قراءة المستند السابق. افتح ملف صاحبه لمراجعة النص."
+                } else if (extracted.isBlank()) {
+                    attachmentStatus = "تم حفظ الملف، لكن تعذرت قراءة النص. قد يكون محمياً أو صورته غير واضحة."
+                } else {
+                    extractionPreview = ExtractedPreview(ownerId, displayName, extracted)
+                    attachmentStatus = "اكتملت القراءة. راجع النص قبل الحفظ."
+                }
             }
         }
     }
@@ -397,8 +488,10 @@ private fun MostanadiApp(store: SecureStore) {
             dismissButton = { TextButton(onClick = { addRecord = false; label = ""; value = "" }) { Text("إلغاء") } }
         )
     }
-    if (extractionPreview != null && active != null) {
-        val (fileName, extractedText) = extractionPreview!!
+    if (extractionPreview != null && active?.id == extractionPreview!!.personId) {
+        val preview = extractionPreview!!
+        val fileName = preview.fileName
+        val extractedText = preview.text
         AlertDialog(onDismissRequest = { extractionPreview = null }, title = { Text("مراجعة النص المستخرج") },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(fileName, color = Green, fontWeight = FontWeight.SemiBold)
@@ -407,7 +500,7 @@ private fun MostanadiApp(store: SecureStore) {
                 if (extractedText.length > 5000) Text("المعاينة مختصرة فقط؛ سيُحفظ النص الكامل.", color = Muted)
             } },
             confirmButton = { TextButton(onClick = {
-                val ownerId = active!!.id
+                val ownerId = preview.personId
                 store.addRecord(ownerId, "النص المستخرج: $fileName", extractedText)
                 DocumentReader.fields(extractedText).forEach { f -> store.addRecord(ownerId, f.label, f.value) }
                 records = store.records(ownerId); extractionPreview = null
