@@ -32,12 +32,29 @@ object DocumentReader {
    try{b.eraseColor(android.graphics.Color.WHITE);p.render(b,null,null,PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);recognize(c,b).takeIf{it.isNotBlank()}?.let{out+="صفحة ${i+1}\n$it"}}finally{b.recycle()}
   }}}};return out.joinToString("\n\n")
  }
- fun fields(t:String):List<ExtractedField>{val o=mutableListOf<ExtractedField>();fun a(l:String,r:Regex){val v=r.find(t)?.groupValues?.getOrNull(1)?.trim()?.trim(':','-',' ');if(!v.isNullOrBlank()&&v.length in 2..80&&o.none{it.label==l})o+=ExtractedField(l,v)}
-  a("رقم الجواز",Regex("(?i)(?:passport\\s*(?:no|number)?|رقم\\s*الجواز|رقم\\s*جواز\\s*السفر)\\s*[:：#-]?\\s*([A-Z0-9]{6,12})"))
+ private fun latinDigits(input: String): String = input.map { ch ->
+  when (ch.code) {
+   in 0x0660..0x0669 -> ('0'.code + ch.code - 0x0660).toChar()
+   in 0x06F0..0x06F9 -> ('0'.code + ch.code - 0x06F0).toChar()
+   else -> ch
+  }
+ }.joinToString("")
+
+ fun fields(t:String):List<ExtractedField>{
+  val source=latinDigits(t)
+  val o=mutableListOf<ExtractedField>()
+  fun a(l:String,r:Regex){
+   val v=r.find(source)?.groupValues?.getOrNull(1)?.trim()?.trim(':','-',' ')
+   if(!v.isNullOrBlank()&&v.length in 2..80&&o.none{it.label==l})o+=ExtractedField(l,v)
+  }
+  a("رقم الجواز",Regex("(?i)(?:passport\\s*(?:no|number)?|رقم\\s*الجواز|رقم\\s*جواز\\s*السفر|الباسبور)\\s*[:：#-]?\\s*([A-Z0-9]{6,12})"))
   a("الاسم",Regex("(?i)(?:full\\s*name|name|الاسم\\s*الكامل|الاسم)\\s*[:：-]\\s*([^\\n]{3,70})"))
+  a("رقم الهاتف",Regex("(?i)(?:phone|mobile|telephone|رقم\\s*(?:الهاتف|التلفون|التليفون)|الهاتف|التلفون)\\s*[:：#-]?\\s*([+0-9][0-9 ()-]{6,18})"))
+  a("العنوان",Regex("(?i)(?:address|عنوان\\s*السكن|العنوان)\\s*[:：-]\\s*([^\\n]{3,80})"))
   a("تاريخ الإصدار",Regex("(?i)(?:date\\s*of\\s*issue|issue\\s*date|تاريخ\\s*الإصدار|تاريخ\\s*الاصدار)\\s*[:：-]\\s*([^\\n]{4,30})"))
   a("تاريخ الانتهاء",Regex("(?i)(?:date\\s*of\\s*expiry|expiry\\s*date|تاريخ\\s*الانتهاء|تاريخ\\s*الإنتهاء)\\s*[:：-]\\s*([^\\n]{4,30})"))
   a("تاريخ الميلاد",Regex("(?i)(?:date\\s*of\\s*birth|birth\\s*date|تاريخ\\s*الميلاد)\\s*[:：-]\\s*([^\\n]{4,30})"))
-  a("الرقم الوطني",Regex("(?i)(?:national\\s*(?:id|number)|الرقم\\s*الوطني)\\s*[:：-]\\s*([0-9]{8,14})"));return o
+  a("الرقم الوطني",Regex("(?i)(?:national\\s*(?:id|number)|الرقم\\s*الوطني|رقم\\s*وطني)\\s*[:：-]\\s*([0-9]{8,14})"))
+  return o
  }
 }
