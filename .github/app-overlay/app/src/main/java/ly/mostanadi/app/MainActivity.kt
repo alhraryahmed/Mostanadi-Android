@@ -45,6 +45,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -397,7 +399,7 @@ private fun MostanadiApp(store: SecureStore) {
             Box(Modifier.fillMaxSize().background(Page)) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().statusBarsPadding().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = { showMenu = !showMenu }) { Text("☰", color = Green, style = MaterialTheme.typography.titleLarge) }
@@ -478,6 +480,23 @@ private fun MostanadiApp(store: SecureStore) {
                                 }
                             }
                         } else {
+                        if (section == "home") {
+                            HomeDashboard(
+                                peopleCount = people.size,
+                                recordCount = store.recordCount(),
+                                documentCount = store.documents().size,
+                                recentPeople = people.take(3),
+                                onPeople = { section = "people" },
+                                onDocuments = { section = "documents" },
+                                onAddPerson = { personName = ""; editingPersonId = null; addPerson = true },
+                                onOpenPerson = { person ->
+                                    active = person
+                                    records = store.records(person.id)
+                                    search = ""
+                                    manageRecords = false
+                                }
+                            )
+                        } else {
                         val visiblePeople = people.filter { person ->
                             peopleSearch.isBlank() || normalizeArabic(person.name).contains(normalizeArabic(peopleSearch))
                         }
@@ -538,6 +557,7 @@ private fun MostanadiApp(store: SecureStore) {
                                     Text("بياناتك تُحفظ محلياً وتُشفّر على الجهاز.", color = Green, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
+                        }
                         }
                         }
                     } else {
@@ -829,6 +849,139 @@ private fun MostanadiApp(store: SecureStore) {
                 attachmentStatus = "تم حفظ النص والحقول التي أمكن التعرف عليها."
             }) { Text("حفظ البيانات", color = Green) } },
             dismissButton = { TextButton(onClick = { extractionPreview = null }) { Text("إلغاء") } })
+    }
+}
+
+@Composable
+private fun HomeDashboard(
+    peopleCount: Int,
+    recordCount: Int,
+    documentCount: Int,
+    recentPeople: List<PersonRow>,
+    onPeople: () -> Unit,
+    onDocuments: () -> Unit,
+    onAddPerson: () -> Unit,
+    onOpenPerson: (PersonRow) -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        item {
+            Column(
+                Modifier.fillMaxWidth()
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFF123B72), Color(0xFF087E9B))),
+                        RoundedCornerShape(24.dp)
+                    )
+                    .padding(22.dp)
+            ) {
+                Text("أهلاً بك في مُستندي", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(7.dp))
+                Text("كل وثائقك وملفاتك منظمة، محفوظة، وسهلة الوصول.", color = Color(0xFFE3F1FF), style = MaterialTheme.typography.bodyMedium)
+                Spacer(Modifier.height(18.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Lock, null, tint = Color(0xFFFFD477))
+                    Spacer(Modifier.width(8.dp))
+                    Text("خصوصيتك أولويتنا — تخزين محلي مشفّر", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeStatCard("الأشخاص", peopleCount.toString(), Icons.Default.Person, Modifier.weight(1f))
+                HomeStatCard("الوثائق", documentCount.toString(), Icons.Default.Description, Modifier.weight(1f))
+                HomeStatCard("البيانات", recordCount.toString(), Icons.Default.FolderOpen, Modifier.weight(1f))
+            }
+        }
+        item {
+            Text("الوصول السريع", color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeActionCard("الأشخاص", "إدارة الملفات", Icons.Default.Person, Modifier.weight(1f), onPeople)
+                HomeActionCard("الوثائق", "عرض المرفقات", Icons.Default.Description, Modifier.weight(1f), onDocuments)
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeActionCard("إضافة شخص", "إنشاء ملف جديد", Icons.Default.Add, Modifier.weight(1f), onAddPerson)
+                HomeActionCard("البحث الذكي", "افتح ملفاً للبحث", Icons.Default.Search, Modifier.weight(1f), onPeople)
+            }
+        }
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("الأشخاص مؤخراً", Modifier.weight(1f), color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                TextButton(onClick = onPeople) { Text("عرض الكل", color = Green) }
+            }
+        }
+        if (recentPeople.isEmpty()) {
+            item { EmptyTile("ابدأ بتنظيم ملفاتك", "أضف أول شخص من زر «إضافة شخص» أعلاه.") }
+        } else {
+            items(recentPeople, key = { "home-person-${it.id}" }) { person ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable { onOpenPerson(person) },
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(42.dp).background(Color(0xFFEAF1FB), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Person, null, tint = Color(0xFF235DA8))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(person.name, color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("فتح الملف الشخصي", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.Default.ArrowBack, null, tint = Green)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeStatCard(title: String, value: String, icon: ImageVector, modifier: Modifier) {
+    Card(
+        modifier,
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(icon, null, tint = Green, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.height(7.dp))
+            Text(value, color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            Text(title, color = Muted, style = MaterialTheme.typography.labelSmall)
+        }
+    }
+}
+
+@Composable
+private fun HomeActionCard(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    modifier: Modifier,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(42.dp).background(GreenSoft, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) {
+                Icon(icon, null, tint = Green)
+            }
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(title, color = Ink, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyMedium)
+                Text(subtitle, color = Muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
     }
 }
 
