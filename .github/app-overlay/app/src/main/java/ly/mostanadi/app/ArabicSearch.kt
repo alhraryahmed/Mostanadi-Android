@@ -66,14 +66,16 @@ internal object ArabicSearch {
         if (l == q) return 120
         if (l.contains(q)) return 110
 
-        val requestedGroup = intentGroups.firstOrNull { group ->
+        // A spoken request may ask for several fields at once, e.g. national ID AND phone.
+        // Match every requested intent group instead of stopping at the first one.
+        val requestedGroups = intentGroups.filter { group ->
             group.any { normalize(it) in q }
         }
-        if (requestedGroup != null) {
-            val labelHasIntent = requestedGroup.any { normalize(it) in l }
+        if (requestedGroups.isNotEmpty()) {
+            val labelHasIntent = requestedGroups.any { group -> group.any { normalize(it) in l } }
             if (labelHasIntent) return 100
-            if (l.startsWith(normalize("النص المستخرج")) && value.length > 60 &&
-                requestedGroup.any { normalize(it) in v }) return 55
+            val extractedTextHasIntent = requestedGroups.any { group -> group.any { normalize(it) in v } }
+            if (l.startsWith(normalize("النص المستخرج")) && value.length > 60 && extractedTextHasIntent) return 55
         }
 
         val tokens = q.split(" ").filter { it.length > 1 && it !in ignoredWords }
