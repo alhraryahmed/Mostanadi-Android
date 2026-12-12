@@ -360,15 +360,13 @@ private fun MostanadiApp(store: SecureStore) {
             }
         })
     }
-    val biometricAvailable = remember(context) {
-        BiometricManager.from(context).canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
-    }
+    val biometricAvailable = BiometricManager.from(context)
+        .canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG) == BiometricManager.BIOMETRIC_SUCCESS
     val biometricPromptInfo = remember {
         BiometricPrompt.PromptInfo.Builder()
             .setTitle("فتح مُستندي")
             .setSubtitle("استخدم بصمة الإصبع للتحقق من هويتك")
-            .setNegativeButtonText("إلغاء")
-            .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+            .setDeviceCredentialAllowed(true)
             .build()
     }
     val requestBiometric = {
@@ -875,8 +873,7 @@ private fun MostanadiApp(store: SecureStore) {
                                     BiometricPrompt.PromptInfo.Builder()
                                         .setTitle(if (enable) "تفعيل قفل البصمة" else "إيقاف قفل البصمة")
                                         .setSubtitle("أكد هويتك بالبصمة للمتابعة")
-                                        .setNegativeButtonText("إلغاء")
-                                        .setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG)
+                                        .setDeviceCredentialAllowed(true)
                                         .build()
                                 )
                             }
