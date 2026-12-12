@@ -625,10 +625,29 @@ private fun MostanadiApp(store: SecureStore) {
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton(onClick = { active = null; section = "home"; showMenu = false }) { Icon(Icons.Default.Home, null); Spacer(Modifier.width(4.dp)); Text("الرئيسية") }
-                        TextButton(onClick = { active = null; section = "people"; showMenu = false }) { Icon(Icons.Default.Person, null); Spacer(Modifier.width(4.dp)); Text("الأشخاص") }
-                        TextButton(onClick = { active = null; section = "documents"; showMenu = false }) { Icon(Icons.Default.Description, null); Spacer(Modifier.width(4.dp)); Text("الوثائق") }
+                    NavigationBar(
+                        modifier = Modifier.fillMaxWidth(),
+                        containerColor = Color.White,
+                        tonalElevation = 0.dp
+                    ) {
+                        NavigationBarItem(
+                            selected = active == null && section == "home",
+                            onClick = { active = null; section = "home"; showMenu = false },
+                            icon = { Icon(Icons.Default.Home, contentDescription = null) },
+                            label = { Text("الرئيسية") }
+                        )
+                        NavigationBarItem(
+                            selected = active == null && section == "people",
+                            onClick = { active = null; section = "people"; showMenu = false },
+                            icon = { Icon(Icons.Default.Person, contentDescription = null) },
+                            label = { Text("الأشخاص") }
+                        )
+                        NavigationBarItem(
+                            selected = active == null && section == "documents",
+                            onClick = { active = null; section = "documents"; showMenu = false },
+                            icon = { Icon(Icons.Default.Description, contentDescription = null) },
+                            label = { Text("الوثائق") }
+                        )
                     }
                 }
                 if (showMenu) {
