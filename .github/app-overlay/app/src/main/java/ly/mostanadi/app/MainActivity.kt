@@ -89,9 +89,13 @@ internal object VaultCipher {
             .setRandomizedEncryptionRequired(true).build())
         return gen.generateKey()
     }
+    fun ensureKey() {
+        key(createIfMissing = true)
+    }
+
     fun seal(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key(createIfMissing = true))
+        cipher.init(Cipher.ENCRYPT_MODE, key(createIfMissing = false))
         val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         val combined = ByteBuffer.allocate(4 + cipher.iv.size + encrypted.size)
             .putInt(cipher.iv.size).put(cipher.iv).put(encrypted).array()
@@ -129,6 +133,8 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
     }
 
     override fun onCreate(db: SQLiteDatabase) {
+        // Create the vault key only for a genuinely new database. Never replace a missing key.
+        VaultCipher.ensureKey()
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
         db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL, label TEXT NOT NULL, value TEXT NOT NULL, FOREIGN KEY(person_id) REFERENCES people(id) ON DELETE CASCADE)")
     }
