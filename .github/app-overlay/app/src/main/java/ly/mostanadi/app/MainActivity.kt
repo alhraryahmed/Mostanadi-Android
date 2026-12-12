@@ -49,6 +49,9 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import android.util.Base64
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private data class PersonRow(val id: Long, val name: String)
 private data class DataRow(val id: Long, val label: String, val value: String)
@@ -160,17 +163,24 @@ private fun MostanadiApp(store: SecureStore) {
     var voiceResultIds by remember { mutableStateOf<Set<Long>?>(null) }
     var voiceStatus by remember { mutableStateOf("") }
     var attachmentStatus by remember { mutableStateOf("") }
+    var extractionPreview by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && active != null) {
             try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
-            val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            val ownerId = active!!.id
+            val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
+                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (i >= 0 && c.moveToFirst()) c.getString(i) else null
             } ?: "مرفق"
-            store.addRecord(active!!.id, "مرفق: $displayName", uri.toString())
-            records = store.records(active!!.id)
-            attachmentStatus = "تمت إضافة المرفق: $displayName"
+            store.addRecord(ownerId, "مرفق: $displayName", uri.toString())
+            records = store.records(ownerId)
+            attachmentStatus = "جارٍ قراءة المستند محلياً: $displayName"
+            scope.launch {
+                val extracted = withContext(Dispatchers.IO) { runCatching { DocumentReader.extract(context, uri) }.getOrElse { "" } }
+                if (extracted.isBlank()) attachmentStatus = "تم حفظ الملف، لكن تعذرت قراءة النص. قد يكون محمياً أو صورته غير واضحة."
+                else { extractionPreview = displayName to extracted; attachmentStatus = "اكتملت القراءة. راجع النص قبل الحفظ." }
+            }
         }
     }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -303,7 +313,7 @@ private fun MostanadiApp(store: SecureStore) {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(shown, key = { it.id }) { item ->
                                     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                                        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Row(Modifier.fillMaxWidth().clickable(enabled = item.label.startsWith("مرفق:")) { if (item.label.startsWith("مرفق:")) runCatching { context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(Uri.parse(item.value), if (item.label.endsWith(".pdf", true)) "application/pdf" else "image/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)) } }.padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(item.label, color = Green, fontWeight = FontWeight.SemiBold)
                                                 Spacer(Modifier.height(5.dp))
@@ -377,6 +387,24 @@ private fun MostanadiApp(store: SecureStore) {
             confirmButton = { TextButton(onClick = { if (label.isNotBlank() && value.isNotBlank()) { store.addRecord(active!!.id, label, value); records = store.records(active!!.id); label = ""; value = ""; addRecord = false } }) { Text("حفظ مشفّر", color = Green) } },
             dismissButton = { TextButton(onClick = { addRecord = false; label = ""; value = "" }) { Text("إلغاء") } }
         )
+    }
+    if (extractionPreview != null && active != null) {
+        val (fileName, extractedText) = extractionPreview!!
+        AlertDialog(onDismissRequest = { extractionPreview = null }, title = { Text("مراجعة النص المستخرج") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(fileName, color = Green, fontWeight = FontWeight.SemiBold)
+                Text("استخرجت ${extractedText.length} حرفاً. راجع النص؛ قد تحتاج الأرقام والتواريخ إلى تصحيح.")
+                Text(extractedText.take(5000), modifier = Modifier.heightIn(max = 280.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), style = MaterialTheme.typography.bodySmall)
+                if (extractedText.length > 5000) Text("المعاينة مختصرة فقط؛ سيُحفظ النص الكامل.", color = Muted)
+            } },
+            confirmButton = { TextButton(onClick = {
+                val ownerId = active!!.id
+                store.addRecord(ownerId, "النص المستخرج: $fileName", extractedText)
+                DocumentReader.fields(extractedText).forEach { f -> store.addRecord(ownerId, f.label, f.value) }
+                records = store.records(ownerId); extractionPreview = null
+                attachmentStatus = "تم حفظ النص والحقول التي أمكن التعرف عليها."
+            }) { Text("حفظ البيانات", color = Green) } },
+            dismissButton = { TextButton(onClick = { extractionPreview = null }) { Text("إلغاء") } })
     }
 }
 
