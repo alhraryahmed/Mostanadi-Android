@@ -3,6 +3,8 @@ package ly.mostanadi.app
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.database.sqlite.SQLiteDatabase
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -156,7 +159,20 @@ private fun MostanadiApp(store: SecureStore) {
     var search by remember { mutableStateOf("") }
     var voiceResultIds by remember { mutableStateOf<Set<Long>?>(null) }
     var voiceStatus by remember { mutableStateOf("") }
+    var attachmentStatus by remember { mutableStateOf("") }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null && active != null) {
+            try { context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+            val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            } ?: "مرفق"
+            store.addRecord(active!!.id, "مرفق: $displayName", uri.toString())
+            records = store.records(active!!.id)
+            attachmentStatus = "تمت إضافة المرفق: $displayName"
+        }
+    }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
         if (result.resultCode == android.app.Activity.RESULT_OK && spoken.isNotBlank()) {
@@ -170,8 +186,8 @@ private fun MostanadiApp(store: SecureStore) {
                 voiceStatus = if (found.isEmpty()) "لم أعثر على مستند مطابق في ملف ${active?.name}. جرّب كتابة اسم المستند أو قل نوعه بوضوح." else "فهمت طلبك: $spoken — عثرت على ${found.size} نتيجة."
                 search = spoken
             }
-        } else if (result.resultCode == android.app.Activity.RESULT_OK) {
-            voiceStatus = "لم أتمكن من فهم الكلام. حاول مرة أخرى أو اكتب اسم المستند."
+        } else {
+            voiceStatus = "تعذر التعرف على الصوت. تأكد من إذن الميكروفون وخدمة الكتابة بالصوت، أو استخدم البحث الكتابي."
         }
     }
     val colors = lightColorScheme(
@@ -244,7 +260,10 @@ private fun MostanadiApp(store: SecureStore) {
                                     Text("الملف الشخصي", color = Muted)
                                 }
                                 FilledTonalButton(onClick = { addRecord = true }) {
-                                    Icon(Icons.Default.Add, null); Text("إضافة")
+                                    Icon(Icons.Default.Add, null); Text("بيان")
+                                }
+                                IconButton(onClick = { attachmentLauncher.launch(arrayOf("application/pdf", "image/*")) }) {
+                                    Icon(Icons.Default.Folder, contentDescription = "إرفاق مستند", tint = Green)
                                 }
                             }
                             Spacer(Modifier.height(16.dp))
@@ -259,9 +278,8 @@ private fun MostanadiApp(store: SecureStore) {
                                             if (SpeechRecognizer.isRecognitionAvailable(context)) {
                                                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
                                                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-LY")
-                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-LY")
-                                                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
                                                     putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر المستند المطلوب")
                                                 }
                                                 voiceLauncher.launch(intent)
@@ -272,6 +290,9 @@ private fun MostanadiApp(store: SecureStore) {
                                 },
                                 shape = RoundedCornerShape(14.dp)
                             )
+                            if (attachmentStatus.isNotBlank()) {
+                                Text(attachmentStatus, color = Green, style = MaterialTheme.typography.bodySmall)
+                            }
                             if (voiceStatus.isNotBlank()) {
                                 Text(voiceStatus, color = Green, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
                             }
@@ -286,7 +307,7 @@ private fun MostanadiApp(store: SecureStore) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(item.label, color = Green, fontWeight = FontWeight.SemiBold)
                                                 Spacer(Modifier.height(5.dp))
-                                                Text(item.value, color = Ink)
+                                                Text(if (item.label.startsWith("مرفق:")) "اضغط لفتح المرفق" else item.value, color = Ink)
                                             }
                                             IconButton(onClick = { store.deleteRecord(item.id); records = store.records(active!!.id) }) {
                                                 Icon(Icons.Default.Delete, "حذف", tint = Muted)
