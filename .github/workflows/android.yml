@@ -30,7 +30,26 @@ jobs:
           test -n "$PROJECT_DIR" || { echo "settings.gradle.kts is missing"; exit 1; }
           cp -a "$PROJECT_DIR"/. .
           if [ -d .github/app-overlay ]; then cp -a .github/app-overlay/. .; fi
-      - name: Prepare Arabic and English OCR models\n        shell: bash\n        run: |\n          mkdir -p app/src/main/assets/tessdata\n          for lang in ara eng osd; do\n            curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/$lang.traineddata" -o "app/src/main/assets/tessdata/$lang.traineddata"\n          done\n      - name: Allow JitPack OCR dependency repository\n        shell: bash\n        run: |\n          SETTINGS_FILE="$(find . -maxdepth 2 -name settings.gradle.kts -print -quit)"\n          grep -q "jitpack.io" "$SETTINGS_FILE" || sed -i '/repositories {/a\\            maven { url = uri("https://jitpack.io") }' "$SETTINGS_FILE"\n      - name: Set up Gradle
+      - name: Prepare Arabic and English OCR models
+        shell: bash
+        run: |
+          mkdir -p app/src/main/assets/tessdata
+          for lang in ara eng osd; do
+            curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/$lang.traineddata" -o "app/src/main/assets/tessdata/$lang.traineddata"
+          done
+      - name: Allow JitPack OCR dependency repository
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = next(Path(".").glob("settings.gradle.kts"))
+          s = p.read_text()
+          if "jitpack.io" not in s:
+              s = re.sub(r"repositories\\s*\\{", 'repositories {\\n        maven { url = uri("https://jitpack.io") }', s)
+              p.write_text(s)
+          PY
+      - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
