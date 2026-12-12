@@ -46,12 +46,11 @@ jobs:
           p = Path("settings.gradle.kts")
           s = p.read_text()
           if "jitpack.io" not in s:
-              # Insert as a standalone Kotlin statement immediately after each
-              # repositories opening brace. Do not consume whitespace: the
-              # project settings may place the whole block on one line.
+              # The source settings file may put repositories on one line.
+              # A semicolon is required before the next statement (google()).
               s, count = re.subn(
                   r"repositories\s*\{",
-                  'repositories {\n        maven { url = uri("https://jitpack.io") }',
+                  'repositories { maven { url = uri("https://jitpack.io") }; ',
                   s
               )
               if count == 0:
