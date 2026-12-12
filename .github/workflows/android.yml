@@ -19,15 +19,59 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Unpack Android project
+      - name: Select and unpack Android project
         shell: bash
         run: |
-          ZIP_FILE="$(find . -maxdepth 1 -type f -iname '*.zip' -print -quit)"
-          test -n "$ZIP_FILE" || { echo "Project ZIP is missing"; exit 1; }
+          set -euo pipefail
           mkdir -p unpacked
-          unzip -q "$ZIP_FILE" -d unpacked
-          PROJECT_DIR="$(find unpacked -type f -name settings.gradle.kts -printf '%h\n' | head -n 1)"
-          test -n "$PROJECT_DIR" || { echo "settings.gradle.kts is missing"; exit 1; }
+          SELECTED_ZIP=""
+          SELECTED_PREFIX=""
+
+          # Prefer the fixed starter archive, but only when it contains a complete
+          # Android Gradle project. Fall back deterministically to the original.
+          for candidate in Mostanadi-Android-Starter-fixed.zip Mostanadi-Android-Starter.zip; do
+            [ -f "$candidate" ] || continue
+            prefix="$(python3 - "$candidate" <<'PY'
+          import sys, zipfile
+          archive = sys.argv[1]
+          with zipfile.ZipFile(archive) as z:
+              names = {n.rstrip("/") for n in z.namelist()}
+          roots = sorted({
+              name[:-len("settings.gradle.kts")].rstrip("/")
+              for name in names
+              if name.endswith("settings.gradle.kts")
+          })
+          valid = []
+          for root in roots:
+              base = f"{root}/" if root else ""
+              required = (
+                  f"{base}app/build.gradle.kts",
+                  f"{base}app/src/main/AndroidManifest.xml",
+              )
+              if all(path in names for path in required):
+                  valid.append(root)
+          if len(valid) == 1:
+              print(valid[0])
+          elif len(valid) > 1:
+              raise SystemExit(f"Archive has multiple Android project roots: {valid}")
+          PY
+            )" || continue
+            SELECTED_ZIP="$candidate"
+            SELECTED_PREFIX="$prefix"
+            break
+          done
+
+          test -n "$SELECTED_ZIP" || {
+            echo "::error::No ZIP contains exactly one complete Android Gradle project"
+            exit 1
+          }
+
+          echo "Selected project archive: $SELECTED_ZIP"
+          echo "Project root inside archive: ${SELECTED_PREFIX:-<archive root>}"
+          unzip -q "$SELECTED_ZIP" -d unpacked
+          PROJECT_DIR="unpacked/${SELECTED_PREFIX}"
+          test -f "$PROJECT_DIR/settings.gradle.kts"
+          test -f "$PROJECT_DIR/app/build.gradle.kts"
           cp -a "$PROJECT_DIR"/. .
           if [ -d .github/app-overlay ]; then cp -a .github/app-overlay/. .; fi
       - name: Prepare Arabic and English OCR models
