@@ -75,9 +75,12 @@ class MainActivity : ComponentActivity() {
 /** Encrypts personal text with an AES-GCM key protected by Android Keystore. */
 private object VaultCipher {
     private const val ALIAS = "mostanadi_local_v1"
-    private fun key(): SecretKey {
+    private fun key(createIfMissing: Boolean): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
+        if (!createIfMissing) {
+            throw VaultReadException("مفتاح التشفير غير موجود؛ أوقفنا القراءة دون إنشاء مفتاح بديل.")
+        }
         val gen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore")
         gen.init(KeyGenParameterSpec.Builder(
             ALIAS, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
@@ -88,7 +91,7 @@ private object VaultCipher {
     }
     fun seal(value: String): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key())
+        cipher.init(Cipher.ENCRYPT_MODE, key(createIfMissing = true))
         val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         val combined = ByteBuffer.allocate(4 + cipher.iv.size + encrypted.size)
             .putInt(cipher.iv.size).put(cipher.iv).put(encrypted).array()
@@ -106,7 +109,7 @@ private object VaultCipher {
             val iv = ByteArray(ivSize).also { buffer.get(it) }
             val encrypted = ByteArray(buffer.remaining()).also { buffer.get(it) }
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, iv))
+            cipher.init(Cipher.DECRYPT_MODE, key(createIfMissing = false), GCMParameterSpec(128, iv))
             return String(cipher.doFinal(encrypted), Charsets.UTF_8)
         } catch (e: Exception) {
             throw VaultReadException(
