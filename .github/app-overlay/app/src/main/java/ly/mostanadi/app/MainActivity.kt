@@ -279,12 +279,12 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
     }
 }
 
-private val Green = Color(0xFF245B49)
-private val GreenSoft = Color(0xFFEAF2EE)
-private val Ink = Color(0xFF202522)
-private val Muted = Color(0xFF78817C)
-private val Page = Color(0xFFF7F8F7)
-private val Border = Color(0xFFE7EAE8)
+private val Green = Color(0xFF2459A6)
+private val GreenSoft = Color(0xFFEAF1FB)
+private val Ink = Color(0xFF151B26)
+private val Muted = Color(0xFF697586)
+private val Page = Color(0xFFF5F7FA)
+private val Border = Color(0xFFE5EAF1)
 
 @Composable
 private fun MostanadiApp(store: SecureStore) {
@@ -401,7 +401,7 @@ private fun MostanadiApp(store: SecureStore) {
             Box(Modifier.fillMaxSize().background(Page)) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.fillMaxWidth().statusBarsPadding().background(Color.White).padding(horizontal = 16.dp, vertical = 10.dp),
+                        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 7.dp).background(Color.White).padding(horizontal = 16.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         TextButton(onClick = { showMenu = !showMenu }) { Text("☰", color = Green, style = MaterialTheme.typography.titleLarge) }
@@ -508,20 +508,52 @@ private fun MostanadiApp(store: SecureStore) {
                             contentPadding = PaddingValues(top = 20.dp, bottom = 18.dp)
                         ) {
                             item {
-                                Text(if (section == "people") "إدارة الأشخاص" else "مرحباً بك", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
-                                Text(if (section == "people") "أضف الأشخاص ونظّم ملفاتهم وبياناتهم." else "كل ملفاتك وبياناتك في مكان واحد.", color = Muted, modifier = Modifier.padding(top = 5.dp))
-                            }
-                            item {
-                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    SummaryTile("الأشخاص", people.size.toString(), Modifier.weight(1f))
-                                    SummaryTile("البيانات المحفوظة", store.recordCount().toString(), Modifier.weight(1f))
+                                Column(
+                                    Modifier.fillMaxWidth()
+                                        .background(Color.White, RoundedCornerShape(22.dp))
+                                        .border(1.dp, Border, RoundedCornerShape(22.dp))
+                                        .padding(18.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            Modifier.size(52.dp).background(GreenSoft, RoundedCornerShape(17.dp)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(Icons.Default.Groups, null, tint = Green, modifier = Modifier.size(28.dp))
+                                        }
+                                        Spacer(Modifier.width(13.dp))
+                                        Column(Modifier.weight(1f)) {
+                                            Text("دليل الأشخاص", color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                            Text("إدارة مستقلة لكل ملف وبياناته", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(16.dp))
+                                    Row(
+                                        Modifier.fillMaxWidth().background(Page, RoundedCornerShape(14.dp)).padding(13.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column {
+                                            Text("إجمالي الملفات", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                            Text(people.size.toString(), color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                        Column(horizontalAlignment = Alignment.End) {
+                                            Text("البيانات المسجلة", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                            Text(store.recordCount().toString(), color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
                                 }
                             }
                             item {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(if (section == "people") "قائمة الأشخاص" else "ملفات الأشخاص", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                    FilledTonalButton(onClick = { addPerson = true }) {
-                                        Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("إضافة")
+                                    Column(Modifier.weight(1f)) {
+                                        Text("الأشخاص المسجلون", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Ink)
+                                        Text("افتح الملف لإدارة بياناته ووثائقه", color = Muted, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    FilledTonalButton(
+                                        onClick = { personName = ""; editingPersonId = null; addPerson = true },
+                                        shape = RoundedCornerShape(13.dp)
+                                    ) {
+                                        Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("شخص جديد")
                                     }
                                 }
                             }
