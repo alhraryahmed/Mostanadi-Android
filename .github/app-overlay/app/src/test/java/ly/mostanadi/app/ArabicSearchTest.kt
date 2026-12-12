@@ -38,6 +38,14 @@ class ArabicSearchTest {
     }
 
     @Test
+    fun oneQuestionCanMatchMultipleRequestedFields() {
+        val question = "ابعتلي الرقم الوطني ورقم التلفون"
+        assertTrue(ArabicSearch.matches(question, "الرقم الوطني", "123456789012"))
+        assertTrue(ArabicSearch.matches(question, "رقم الهاتف", "0912345678"))
+        assertFalse(ArabicSearch.matches(question, "تاريخ الميلاد", "1990/01/01"))
+    }
+
+    @Test
     fun doesNotMatchUnrelatedField() {
         assertFalse(ArabicSearch.matches("شن رقم التلفون؟", "تاريخ الميلاد", "1990/01/01"))
     }
