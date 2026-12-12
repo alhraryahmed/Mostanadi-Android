@@ -61,10 +61,12 @@ class SecureStoreInstrumentedTest {
     fun storedPersonNameIsEncryptedAtRest() {
         val marker = "اسم-اختبار-غير-حقيقي-123"
         store.addPerson(marker)
+        store.close()
         val databaseBytes = context.getDatabasePath("mostanadi_secure.db").readBytes()
         val databaseText = String(databaseBytes, Charsets.ISO_8859_1)
 
         assertFalse(databaseText.contains(marker))
+        store = SecureStore(context)
         assertEquals(marker, store.people().single().name)
     }
 }
