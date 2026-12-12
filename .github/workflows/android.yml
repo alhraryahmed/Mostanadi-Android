@@ -113,6 +113,23 @@ jobs:
           gradle-version: '8.9'
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
+      - name: Free disk space for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk space before cleanup:"
+          df -h /
+          # Remove large preinstalled toolchains not used by this Android build.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          echo "Disk space after cleanup:"
+          df -h /
+          AVAILABLE_KB="$(df -Pk / | awk 'NR==2 {print $4}')"
+          REQUIRED_KB=$((9 * 1024 * 1024))
+          if [ "$AVAILABLE_KB" -lt "$REQUIRED_KB" ]; then
+            echo "::error::Insufficient free disk space for Android emulator: $AVAILABLE_KB KB available; $REQUIRED_KB KB required"
+            exit 1
+          fi
       - name: Enable KVM for Android emulator
         shell: bash
         run: |
