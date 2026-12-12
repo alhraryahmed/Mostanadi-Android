@@ -37,7 +37,7 @@ internal object ArabicSearch {
                 else -> ch
             }
         }.joinToString("")
-        return digits.lowercase()
+        val normalized = digits.lowercase()
             .replace("ـ", "")
             .replace(Regex("[\\u064B-\\u065F\\u0670]"), "")
             .replace(Regex("[أإآٱ]"), "ا")
@@ -47,9 +47,9 @@ internal object ArabicSearch {
             .replace("ئ", "ي")
             .replace("گ", "ك")
             .replace("ڤ", "ف")
-            .replace(Regex("[^\\\\p{L}\\\\p{N}\\\\s]"), " ")
-            .replace(Regex("\\\\s+"), " ")
-            .trim()
+        return normalized.map { ch ->
+            if (ch.isLetterOrDigit() || ch.isWhitespace()) ch else ' '
+        }.joinToString("").split(' ').filter { it.isNotBlank() }.joinToString(" ")
     }
 
     fun isSensitiveCopyField(label: String): Boolean {
@@ -81,7 +81,7 @@ internal object ArabicSearch {
         val labelHits = tokens.count { it in l }
         val valueHits = tokens.count { it in v }
         val total = labelHits * 12 + valueHits * 2
-        return if (labelHits > 0 || valueHits >= 2) total else 0
+        return if (labelHits > 0 || valueHits > 0) total else 0
     }
 
     fun matches(question: String, label: String, value: String): Boolean =
