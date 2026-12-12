@@ -46,7 +46,11 @@ jobs:
           p = next(Path(".").glob("settings.gradle.kts"))
           s = p.read_text()
           if "jitpack.io" not in s:
-              s = re.sub(r"repositories\\s*\\{", 'repositories {\\n        maven { url = uri("https://jitpack.io") }', s)
+              def add_jitpack(match):
+                  return match.group(1) + '\n        maven { url = uri("https://jitpack.io") }'
+              s, count = re.subn(r"(repositories\\s*\\{)", add_jitpack, s)
+              if count == 0:
+                  raise SystemExit("No repositories block found in settings.gradle.kts")
               p.write_text(s)
           PY
       - name: Set up Gradle
