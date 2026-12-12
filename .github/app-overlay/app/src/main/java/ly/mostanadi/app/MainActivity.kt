@@ -447,7 +447,11 @@ private fun MostanadiApp(store: SecureStore) {
                                     }
                                 } else {
                                     items(visibleDocuments, key = { it.id }) { doc ->
-                                        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                        Card(
+                                            shape = RoundedCornerShape(16.dp),
+                                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                                        ) {
                                             Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(Icons.Default.Description, null, tint = Green, modifier = Modifier.size(30.dp))
                                                 Spacer(Modifier.width(10.dp))
@@ -686,16 +690,22 @@ private fun MostanadiApp(store: SecureStore) {
                                 .clickable(enabled = false) {},
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                Text("مُستندي", Modifier.weight(1f), color = Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                                TextButton(onClick = { showMenu = false }) { Text("×", color = Green, style = MaterialTheme.typography.headlineMedium) }
+                            Row(
+                                Modifier.fillMaxWidth().background(GreenSoft, RoundedCornerShape(18.dp)).padding(16.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("مُستندي", color = Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                                    Text("إدارة وثائقك وبياناتك", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(onClick = { showMenu = false }) {
+                                    Text("×", color = Green, style = MaterialTheme.typography.headlineMedium)
+                                }
                             }
-                            Spacer(Modifier.height(12.dp))
-                            Text("ملفاتك في مكان واحد", color = Muted)
                             Spacer(Modifier.height(18.dp))
-                            DrawerOption("الرئيسية") { showMenu = false; active = null; section = "home" }
-                            DrawerOption("الأشخاص") { showMenu = false; active = null; section = "people" }
-                            DrawerOption("الوثائق") { showMenu = false; active = null; section = "documents" }
+                            DrawerOption("الرئيسية", selected = active == null && section == "home") { showMenu = false; active = null; section = "home" }
+                            DrawerOption("الأشخاص", selected = active == null && section == "people") { showMenu = false; active = null; section = "people" }
+                            DrawerOption("الوثائق", selected = active == null && section == "documents") { showMenu = false; active = null; section = "documents" }
                             DrawerOption("البحث") {
                                 showMenu = false
                                 if (active == null) people.firstOrNull()?.let { active = it; records = store.records(it.id) }
@@ -824,7 +834,12 @@ private fun MostanadiApp(store: SecureStore) {
 
 @Composable
 private fun SummaryTile(title: String, value: String, modifier: Modifier) {
-    Card(modifier, shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Card(
+        modifier,
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
         Column(Modifier.padding(16.dp)) {
             Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Green)
             Text(title, color = Muted, style = MaterialTheme.typography.bodySmall)
@@ -835,7 +850,11 @@ private fun SummaryTile(title: String, value: String, modifier: Modifier) {
 @Composable
 private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
-    Card(shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+    Card(
+        shape = RoundedCornerShape(17.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(46.dp).background(GreenSoft, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Person, null, tint = Green)
@@ -864,10 +883,14 @@ private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onEdit: () -> Unit
 }
 
 @Composable
-private fun DrawerOption(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
-        Text(label, Modifier.fillMaxWidth(), color = Ink, style = MaterialTheme.typography.titleMedium)
-    }
+private fun DrawerOption(label: String, selected: Boolean = false, onClick: () -> Unit) {
+    NavigationDrawerItem(
+        label = { Text(label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp)
+    )
 }
 
 @Composable
