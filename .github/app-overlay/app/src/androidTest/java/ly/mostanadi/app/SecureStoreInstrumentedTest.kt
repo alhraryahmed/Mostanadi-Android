@@ -32,6 +32,7 @@ class SecureStoreInstrumentedTest {
 
     @Test
     fun keystoreAesGcmRoundTripsWithoutStoringPlaintext() {
+        store.addPerson("تهيئة خزنة الاختبار")
         val plainText = "0912345678"
         val encrypted = VaultCipher.seal(plainText)
 
