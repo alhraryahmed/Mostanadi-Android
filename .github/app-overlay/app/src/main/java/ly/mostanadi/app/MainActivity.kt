@@ -57,8 +57,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-private data class PersonRow(val id: Long, val name: String, val unreadable: Boolean = false)
-private data class DataRow(val id: Long, val label: String, val value: String, val unreadable: Boolean = false)
+internal data class PersonRow(val id: Long, val name: String, val unreadable: Boolean = false)
+internal data class DataRow(val id: Long, val label: String, val value: String, val unreadable: Boolean = false)
 private data class ExtractedPreview(val personId: Long, val fileName: String, val text: String)
 private class VaultReadException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /** Encrypts personal text with an AES-GCM key protected by Android Keystore. */
-private object VaultCipher {
+internal object VaultCipher {
     private const val ALIAS = "mostanadi_local_v1"
     private fun key(createIfMissing: Boolean): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
@@ -120,7 +120,7 @@ private object VaultCipher {
     }
 }
 
-private class SecureStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "mostanadi_secure.db", null, 1) {
+internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "mostanadi_secure.db", null, 1) {
     private val appContext = context.applicationContext
 
     override fun onConfigure(db: SQLiteDatabase) {
