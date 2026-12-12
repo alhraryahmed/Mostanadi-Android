@@ -18,6 +18,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -477,10 +478,13 @@ private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean {
         listOf("عقد زواج", "زواج"),
         listOf("عقد ايجار", "ايجار"),
         listOf("رقم هاتف", "رقم تلفون", "الهاتف", "التلفون", "الموبايل"),
-        listOf("عنوان", "السكن", "مكان الاقامة")
+        listOf("عنوان", "السكن", "مكان الاقامة"),
+        listOf("تاريخ الاصدار", "صدر الجواز", "اصدار الجواز"),
+        listOf("تاريخ الانتهاء", "ينتهي الجواز", "صلاحية الجواز"),
+        listOf("وين خدم", "اماكن العمل", "الخبرة العملية", "الخبرات", "السيرة الذاتية", "وظائف", "مكان العمل")
     )
     val requested = groups.firstOrNull { group -> group.any { normalizeArabic(it) in q } }
-    if (requested != null) return requested.any { normalizeArabic(it) in label } || requested.any { normalizeArabic(it) in value }
+    if (requested != null) return requested.any { normalizeArabic(it) in label } || requested.any { normalizeArabic(it) in value } || (requested.any { normalizeArabic(it) in q } && label.startsWith("النص المستخرج:") && value.length > 60)
     val ignored = setOf("هاتلي", "هات", "طلعلي", "طلع", "نبي", "ابي", "ابغي", "وريني", "اعطيني", "اعطني", "وين", "دورلي", "دور", "على", "في", "من", "ملف", "متاع", "حق", "لو", "سمحت", "يا")
     val tokens = q.split(" ").filter { it.length > 1 && it !in ignored }
     return tokens.isNotEmpty() && tokens.any { it in label || it in value }
