@@ -79,7 +79,7 @@ class MainActivity : FragmentActivity() {
         val splashScreen = installSplashScreen()
         val splashStartedAt = android.os.SystemClock.uptimeMillis()
         splashScreen.setKeepOnScreenCondition {
-            android.os.SystemClock.uptimeMillis() - splashStartedAt < 850L
+            android.os.SystemClock.uptimeMillis() - splashStartedAt < 1200L
         }
         super.onCreate(savedInstanceState)
         // Keep sensitive document screens out of screenshots and non-secure displays.
