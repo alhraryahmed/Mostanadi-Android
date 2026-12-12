@@ -2,12 +2,17 @@ package ly.mostanadi.app
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -23,6 +28,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -148,6 +154,26 @@ private fun MostanadiApp(store: SecureStore) {
     var label by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
+    var voiceResultIds by remember { mutableStateOf<Set<Long>?>(null) }
+    var voiceStatus by remember { mutableStateOf("") }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+        if (result.resultCode == android.app.Activity.RESULT_OK && spoken.isNotBlank()) {
+            val otherPerson = people.firstOrNull { p -> active?.id != p.id && normalizeArabic(spoken).contains(normalizeArabic(p.name)) }
+            if (otherPerson != null) {
+                voiceResultIds = emptySet()
+                voiceStatus = "الطلب يخص ${otherPerson.name}. افتح ملفه أولاً حتى لا تختلط البيانات."
+            } else {
+                val found = records.filter { matchesVoiceRequest(spoken, it) }
+                voiceResultIds = found.map { it.id }.toSet()
+                voiceStatus = if (found.isEmpty()) "لم أعثر على مستند مطابق في ملف ${active?.name}. جرّب كتابة اسم المستند أو قل نوعه بوضوح." else "فهمت طلبك: $spoken — عثرت على ${found.size} نتيجة."
+                search = spoken
+            }
+        } else if (result.resultCode == android.app.Activity.RESULT_OK) {
+            voiceStatus = "لم أتمكن من فهم الكلام. حاول مرة أخرى أو اكتب اسم المستند."
+        }
+    }
     val colors = lightColorScheme(
         primary = Green, onPrimary = Color.White, secondary = Green,
         background = Page, surface = Color.White, onSurface = Ink,
@@ -223,17 +249,36 @@ private fun MostanadiApp(store: SecureStore) {
                             }
                             Spacer(Modifier.height(16.dp))
                             OutlinedTextField(
-                                value = search, onValueChange = { search = it },
+                                value = search, onValueChange = { search = it; voiceResultIds = null; voiceStatus = "" },
                                 modifier = Modifier.fillMaxWidth(), singleLine = true,
                                 label = { Text("ابحث في ملف ${active!!.name}") },
                                 placeholder = { Text("مثلاً: رقم الهاتف") },
-                                trailingIcon = { Icon(Icons.Default.Search, null, tint = Green) },
+                                trailingIcon = {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        IconButton(onClick = {
+                                            if (SpeechRecognizer.isRecognitionAvailable(context)) {
+                                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-LY")
+                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-LY")
+                                                    putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+                                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر المستند المطلوب")
+                                                }
+                                                voiceLauncher.launch(intent)
+                                            } else voiceStatus = "خدمة التعرف على الكلام غير متاحة على هذا الهاتف. استخدم البحث الكتابي."
+                                        }) { Icon(Icons.Default.Mic, "بحث صوتي باللهجة الليبية", tint = Green) }
+                                        Icon(Icons.Default.Search, null, tint = Green)
+                                    }
+                                },
                                 shape = RoundedCornerShape(14.dp)
                             )
+                            if (voiceStatus.isNotBlank()) {
+                                Text(voiceStatus, color = Green, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
+                            }
                             Spacer(Modifier.height(16.dp))
                             Text("البيانات والمعلومات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                             Spacer(Modifier.height(10.dp))
-                            val shown = records.filter { it.label.contains(search, true) || it.value.contains(search, true) }
+                            val shown = if (voiceResultIds != null) records.filter { it.id in voiceResultIds!! } else records.filter { it.label.contains(search, true) || it.value.contains(search, true) }
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(shown, key = { it.id }) { item ->
                                     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
@@ -357,4 +402,37 @@ private fun EmptyTile(title: String, subtitle: String) {
         Text(title, fontWeight = FontWeight.SemiBold, color = Ink)
         Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
     }
+}
+
+
+/** Arabic/Libyan speech normalisation and document-intent matching. */
+private fun normalizeArabic(input: String): String = input.lowercase()
+    .replace(Regex("[\u064B-\u065F\u0670]"), "")
+    .replace(Regex("[أإآٱ]"), "ا")
+    .replace("ى", "ي")
+    .replace("ؤ", "و")
+    .replace("ئ", "ي")
+    .replace(Regex("[^\p{L}\p{N}\s]"), " ")
+    .replace(Regex("\s+"), " ").trim()
+
+private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean {
+    val q = normalizeArabic(spoken)
+    val label = normalizeArabic(row.label)
+    val value = normalizeArabic(row.value)
+    val groups = listOf(
+        listOf("رقم وطني", "الرقم الوطني", "وطني", "الرقم الشخصي"),
+        listOf("جواز", "جواز سفر", "الباسبور"),
+        listOf("شهادة ميلاد", "ميلاد", "شهادة الولادة"),
+        listOf("بطاقة شخصية", "بطاقة", "هوية", "اثبات شخصية"),
+        listOf("رخصة قيادة", "رخصة", "سياقة"),
+        listOf("عقد زواج", "زواج"),
+        listOf("عقد ايجار", "ايجار"),
+        listOf("رقم هاتف", "رقم تلفون", "الهاتف", "التلفون", "الموبايل"),
+        listOf("عنوان", "السكن", "مكان الاقامة")
+    )
+    val requested = groups.firstOrNull { group -> group.any { normalizeArabic(it) in q } }
+    if (requested != null) return requested.any { normalizeArabic(it) in label } || requested.any { normalizeArabic(it) in value }
+    val ignored = setOf("هاتلي", "هات", "طلعلي", "طلع", "نبي", "ابي", "ابغي", "وريني", "اعطيني", "اعطني", "وين", "دورلي", "دور", "على", "في", "من", "ملف", "متاع", "حق", "لو", "سمحت", "يا")
+    val tokens = q.split(" ").filter { it.length > 1 && it !in ignored }
+    return tokens.isNotEmpty() && tokens.any { it in label || it in value }
 }
