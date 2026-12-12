@@ -31,9 +31,9 @@ internal object ArabicSearch {
 
     fun normalize(input: String): String {
         val digits = input.map { ch ->
-            when (ch) {
-                in '٠'..'٩' -> ('0'.code + (ch.code - '٠'.code')).toChar()
-                in '۰'..'۹' -> ('0'.code + (ch.code - '۰'.code')).toChar()
+            when (ch.code) {
+                in 0x0660..0x0669 -> ('0'.code + ch.code - 0x0660).toChar()
+                in 0x06F0..0x06F9 -> ('0'.code + ch.code - 0x06F0).toChar()
                 else -> ch
             }
         }.joinToString("")
