@@ -58,6 +58,28 @@ internal object ArabicSearch {
             .any { normalize(it) in normalized }
     }
 
+    /** Number of distinct document-field intents explicitly mentioned in a spoken or typed query. */
+    fun requestedIntentCount(question: String): Int = requestedGroups(question).size
+
+    /**
+     * Speech recognizers may return several alternatives. Prefer the candidate that preserves
+     * the greatest number of requested fields, rather than blindly taking the first phrase.
+     */
+    fun bestVoiceQuery(candidates: List<String>): String? {
+        val usable = candidates.map(String::trim).filter(String::isNotBlank)
+        if (usable.isEmpty()) return null
+        return usable.maxWithOrNull(
+            compareBy<String> { requestedIntentCount(it) }
+                .thenBy { normalize(it).split(" ").count { token -> token.isNotBlank() } }
+        )
+    }
+
+    private fun requestedGroups(question: String): List<List<String>> {
+        val q = normalize(question)
+        if (q.isBlank()) return emptyList()
+        return intentGroups.filter { group -> group.any { normalize(it) in q } }
+    }
+
     fun score(question: String, label: String, value: String): Int {
         val q = normalize(question)
         val l = normalize(label)
@@ -68,9 +90,7 @@ internal object ArabicSearch {
 
         // A spoken request may ask for several fields at once, e.g. national ID AND phone.
         // Match every requested intent group instead of stopping at the first one.
-        val requestedGroups = intentGroups.filter { group ->
-            group.any { normalize(it) in q }
-        }
+        val requestedGroups = requestedGroups(question)
         if (requestedGroups.isNotEmpty()) {
             val labelHasIntent = requestedGroups.any { group -> group.any { normalize(it) in l } }
             if (labelHasIntent) return 100
