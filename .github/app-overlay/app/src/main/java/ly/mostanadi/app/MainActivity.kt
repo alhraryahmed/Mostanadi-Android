@@ -276,14 +276,22 @@ private fun MostanadiApp(store: SecureStore) {
             records = store.records(ownerId)
             attachmentStatus = "جارٍ قراءة المستند محلياً: $displayName"
             scope.launch {
-                val extracted = withContext(Dispatchers.IO) { runCatching { DocumentReader.extract(context, uri) }.getOrElse { "" } }
+                val extraction = withContext(Dispatchers.IO) {
+                    runCatching { DocumentReader.extract(context, uri) }
+                }
                 if (active?.id != ownerId) {
-                    attachmentStatus = "اكتملت قراءة المستند السابق. افتح ملف صاحبه لمراجعة النص."
-                } else if (extracted.isBlank()) {
-                    attachmentStatus = "تم حفظ الملف، لكن تعذرت قراءة النص. قد يكون محمياً أو صورته غير واضحة."
+                    attachmentStatus = "اكتملت معالجة المستند السابق. افتح ملف صاحبه لمراجعة النتيجة."
+                } else if (extraction.isFailure) {
+                    extractionPreview = null
+                    attachmentStatus = "حُفظ المرفق، لكن حدث خطأ أثناء استخراج النص. يمكنك فتح المستند والمحاولة مجدداً."
                 } else {
-                    extractionPreview = ExtractedPreview(ownerId, displayName, extracted)
-                    attachmentStatus = "اكتملت القراءة. راجع النص قبل الحفظ."
+                    val extracted = extraction.getOrThrow()
+                    if (extracted.isBlank()) {
+                        attachmentStatus = "حُفظ المرفق، لكن لم يُعثر على نص قابل للاستخراج. قد يكون ممسوحاً ضوئياً أو محمياً."
+                    } else {
+                        extractionPreview = ExtractedPreview(ownerId, displayName, extracted)
+                        attachmentStatus = "اكتملت القراءة. راجع النص قبل الحفظ."
+                    }
                 }
             }
         }
