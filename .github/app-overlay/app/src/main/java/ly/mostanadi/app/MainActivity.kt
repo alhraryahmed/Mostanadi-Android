@@ -415,10 +415,6 @@ private fun MostanadiApp(store: SecureStore) {
                             Text("مُستندي", color = Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
                             Text("إدارة وثائقك بكل سهولة", color = Muted, style = MaterialTheme.typography.labelSmall)
                         }
-                        TextButton(onClick = {
-                            if (active == null) people.firstOrNull()?.let { active = it; records = store.records(it.id) }
-                            search = ""; voiceResultIds = null
-                        }) { Text("⌕", color = Green, style = MaterialTheme.typography.headlineSmall) }
                     }
                     if (active == null) {
                         if (section == "documents") {
@@ -444,8 +440,7 @@ private fun MostanadiApp(store: SecureStore) {
                                         modifier = Modifier.fillMaxWidth(),
                                         singleLine = true,
                                         label = { Text("ابحث باسم الوثيقة أو صاحبها") },
-                                        leadingIcon = { Icon(Icons.Default.Search, null, tint = Green) },
-                                        shape = RoundedCornerShape(14.dp)
+                                            shape = RoundedCornerShape(14.dp)
                                     )
                                 }
                                 if (visibleDocuments.isEmpty()) {
@@ -567,11 +562,9 @@ private fun MostanadiApp(store: SecureStore) {
                                     Text(active!!.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
                                     Text("الملف الشخصي", color = Muted)
                                 }
-                                FilledTonalButton(onClick = { addRecord = true }) {
-                                    Icon(Icons.Default.Add, null); Text("بيان")
-                                }
-                                IconButton(onClick = { attachmentLauncher.launch(arrayOf("application/pdf", "image/*")) }) {
-                                    Icon(Icons.Default.Folder, contentDescription = "إرفاق مستند", tint = Green)
+                                TextButton(onClick = { addRecord = true }) { Text("إضافة بيان") }
+                                TextButton(onClick = { attachmentLauncher.launch(arrayOf("application/pdf", "image/*")) }) {
+                                    Text("إرفاق وثيقة")
                                 }
                             }
                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -652,8 +645,6 @@ private fun MostanadiApp(store: SecureStore) {
                                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                         clipboard.setPrimaryClip(ClipData.newPlainText(item.label, item.value))
                                                     }) {
-                                                        Icon(Icons.Default.ContentCopy, null, tint = Green)
-                                                        Spacer(Modifier.width(4.dp))
                                                         Text("نسخ", color = Green)
                                                     }
                                                 }
@@ -866,9 +857,7 @@ private fun HomeDashboard(
     ) {
         item {
             Column(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 4.dp)) {
-                Text("مُستندي", color = Ink, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(6.dp))
-                Text("كل ملفات الأشخاص ووثائقهم في مكان واحد.", color = Muted, style = MaterialTheme.typography.bodyMedium)
+                Text("نظّم ملفات الأشخاص ووثائقهم في مكان واحد.", color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
             }
         }
         item {
@@ -988,10 +977,9 @@ private fun DrawerOption(label: String, selected: Boolean = false, onClick: () -
 
 @Composable
 private fun EmptyTile(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(17.dp)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Default.FolderOpen, null, tint = Green, modifier = Modifier.size(32.dp))
-        Spacer(Modifier.height(9.dp))
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(14.dp)).padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, fontWeight = FontWeight.SemiBold, color = Ink)
+        Spacer(Modifier.height(5.dp))
         Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
