@@ -129,10 +129,12 @@ private class SecureStore(context: Context) : SQLiteOpenHelper(context, "mostana
     fun deleteRecord(id: Long) { writableDatabase.delete("records", "id=?", arrayOf(id.toString())) }
 }
 
-private val Navy = Color(0xFF0B1420)
-private val Panel = Color(0xFF152536)
-private val Teal = Color(0xFF45C7B2)
-private val Gold = Color(0xFFE0BD75)
+private val Green = Color(0xFF245B49)
+private val GreenSoft = Color(0xFFEAF2EE)
+private val Ink = Color(0xFF202522)
+private val Muted = Color(0xFF78817C)
+private val Page = Color(0xFFF7F8F7)
+private val Border = Color(0xFFE7EAE8)
 
 @Composable
 private fun MostanadiApp(store: SecureStore) {
@@ -141,78 +143,150 @@ private fun MostanadiApp(store: SecureStore) {
     var records by remember { mutableStateOf(emptyList<DataRow>()) }
     var addPerson by remember { mutableStateOf(false) }
     var addRecord by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
     var personName by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
     var search by remember { mutableStateOf("") }
-    val colors = darkColorScheme(primary = Teal, secondary = Gold, background = Navy, surface = Panel)
+    val colors = lightColorScheme(
+        primary = Green, onPrimary = Color.White, secondary = Green,
+        background = Page, surface = Color.White, onSurface = Ink,
+        onSurfaceVariant = Muted, outline = Border
+    )
     MaterialTheme(colorScheme = colors) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Surface(Modifier.fillMaxSize(), color = Navy) {
-                Column(Modifier.fillMaxSize().padding(20.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (active != null) {
-                            IconButton(onClick = { active = null; search = "" }) { Icon(Icons.Default.ArrowBack, "رجوع") }
+            Box(Modifier.fillMaxSize().background(Page)) {
+                Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().background(Color.White).padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { showMenu = !showMenu }) { Text("☰", color = Green, style = MaterialTheme.typography.titleLarge) }
+                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                            Text("مُستندي", color = Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                            Text("إدارة وثائقك بكل سهولة", color = Muted, style = MaterialTheme.typography.labelSmall)
                         }
-                        Column(Modifier.weight(1f)) {
-                            Text("مُستندي", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-                            Text(if (active == null) "إدارة ملفاتك الشخصية" else "الملف النشط: ${active!!.name}", color = Gold)
-                        }
-                        Icon(Icons.Default.Lock, null, tint = Teal)
+                        TextButton(onClick = { search = ""; if (active == null) active = null }) { Text("⌕", color = Green, style = MaterialTheme.typography.headlineSmall) }
                     }
-                    Spacer(Modifier.height(20.dp))
                     if (active == null) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("الأشخاص", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-                            Button(onClick = { addPerson = true }) { Icon(Icons.Default.Add, null); Text("إضافة") }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            items(people, key = { it.id }) { p ->
-                                Card(Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = Panel)) {
-                                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Box(Modifier.size(48.dp).background(Color(0xFF244B58), CircleShape), contentAlignment = Alignment.Center) {
-                                            Icon(Icons.Default.Person, null, tint = Teal)
-                                        }
-                                        Spacer(Modifier.width(12.dp))
-                                        Text(p.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                                        TextButton(onClick = { active = p; records = store.records(p.id) }) {
-                                            Icon(Icons.Default.FolderOpen, null); Text("فتح")
-                                        }
-                                        IconButton(onClick = { store.deletePerson(p.id); people = store.people() }) { Icon(Icons.Default.Delete, "حذف", tint = Color(0xFFFF8C8C)) }
+                        LazyColumn(
+                            Modifier.weight(1f).padding(horizontal = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            contentPadding = PaddingValues(top = 20.dp, bottom = 18.dp)
+                        ) {
+                            item {
+                                Text("مرحباً بك", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
+                                Text("كل ملفاتك وبياناتك في مكان واحد.", color = Muted, modifier = Modifier.padding(top = 5.dp))
+                            }
+                            item {
+                                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    SummaryTile("الأشخاص", people.size.toString(), Modifier.weight(1f))
+                                    SummaryTile("البيانات المحفوظة", "—", Modifier.weight(1f))
+                                }
+                            }
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("ملفات الأشخاص", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    FilledTonalButton(onClick = { addPerson = true }) {
+                                        Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("إضافة")
                                     }
                                 }
                             }
+                            if (people.isEmpty()) {
+                                item { EmptyTile("لا توجد ملفات بعد", "ابدأ بإضافة أول شخص.") }
+                            } else {
+                                items(people, key = { it.id }) { p ->
+                                    PersonTile(p, onOpen = { active = p; records = store.records(p.id); search = "" }, onDelete = {
+                                        store.deletePerson(p.id); people = store.people()
+                                    })
+                                }
+                            }
+                            item {
+                                Row(Modifier.fillMaxWidth().background(GreenSoft, RoundedCornerShape(14.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Default.Lock, null, tint = Green)
+                                    Spacer(Modifier.width(9.dp))
+                                    Text("بياناتك تُحفظ محلياً وتُشفّر على الجهاز.", color = Green, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
                         }
-                        Spacer(Modifier.weight(1f))
-                        Text("تُشفّر أسماء الأشخاص والبيانات المحفوظة محلياً باستخدام Android Keystore.", color = Teal, style = MaterialTheme.typography.bodySmall)
-                        Text("لا ترفع ملفاتك أو بياناتك إلى GitHub؛ المستودع للكود فقط.", color = Gold, style = MaterialTheme.typography.bodySmall)
                     } else {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("بيانات ${active!!.name}", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
-                            Button(onClick = { addRecord = true }) { Icon(Icons.Default.Add, null); Text("إضافة بيان") }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("ابحث في بيانات هذا الشخص") }, trailingIcon = { Icon(Icons.Default.Search, null) })
-                        Spacer(Modifier.height(12.dp))
-                        val shown = records.filter { it.label.contains(search, true) || it.value.contains(search, true) }
-                        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            items(shown, key = { it.id }) { item ->
-                                Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                                    Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                                        Column(Modifier.weight(1f)) {
-                                            Text(item.label, color = Gold, fontWeight = FontWeight.SemiBold)
-                                            Spacer(Modifier.height(5.dp))
-                                            Text(item.value, style = MaterialTheme.typography.bodyLarge)
+                        Column(Modifier.weight(1f).padding(18.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = { active = null; search = "" }) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Green) }
+                                Column(Modifier.weight(1f)) {
+                                    Text(active!!.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                    Text("الملف الشخصي", color = Muted)
+                                }
+                                FilledTonalButton(onClick = { addRecord = true }) {
+                                    Icon(Icons.Default.Add, null); Text("إضافة")
+                                }
+                            }
+                            Spacer(Modifier.height(16.dp))
+                            OutlinedTextField(
+                                value = search, onValueChange = { search = it },
+                                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                                label = { Text("ابحث في ملف ${active!!.name}") },
+                                placeholder = { Text("مثلاً: رقم الهاتف") },
+                                trailingIcon = { Icon(Icons.Default.Search, null, tint = Green) },
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            Spacer(Modifier.height(16.dp))
+                            Text("البيانات والمعلومات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(10.dp))
+                            val shown = records.filter { it.label.contains(search, true) || it.value.contains(search, true) }
+                            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(shown, key = { it.id }) { item ->
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
+                                        Row(Modifier.fillMaxWidth().padding(15.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(item.label, color = Green, fontWeight = FontWeight.SemiBold)
+                                                Spacer(Modifier.height(5.dp))
+                                                Text(item.value, color = Ink)
+                                            }
+                                            IconButton(onClick = { store.deleteRecord(item.id); records = store.records(active!!.id) }) {
+                                                Icon(Icons.Default.Delete, "حذف", tint = Muted)
+                                            }
                                         }
-                                        IconButton(onClick = { store.deleteRecord(item.id); records = store.records(active!!.id) }) { Icon(Icons.Default.Delete, "حذف البيان", tint = Color.LightGray) }
                                     }
                                 }
                             }
+                            if (records.isEmpty()) {
+                                Spacer(Modifier.height(20.dp))
+                                EmptyTile("لا توجد بيانات بعد", "أضف أول معلومة لهذا الشخص.")
+                            }
                         }
-                        if (records.isEmpty()) {
-                            Spacer(Modifier.height(20.dp))
-                            Text("لا توجد بيانات بعد. أضف أول بيان لهذا الملف.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Row(Modifier.fillMaxWidth().background(Color.White).padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TextButton(onClick = { active = null; showMenu = false }) { Text("الرئيسية", color = Green) }
+                        TextButton(onClick = { active = null; showMenu = false }) { Text("الأشخاص", color = Muted) }
+                        TextButton(onClick = { active = null; showMenu = false }) { Text("الوثائق", color = Muted) }
+                    }
+                }
+                if (showMenu) {
+                    Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { showMenu = false }) {
+                        Column(
+                            Modifier.align(Alignment.TopEnd).fillMaxHeight().width(300.dp)
+                                .background(Color.White).padding(horizontal = 20.dp, vertical = 22.dp)
+                                .clickable(enabled = false) {},
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                Text("مُستندي", Modifier.weight(1f), color = Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                                TextButton(onClick = { showMenu = false }) { Text("×", color = Green, style = MaterialTheme.typography.headlineMedium) }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text("ملفاتك في مكان واحد", color = Muted)
+                            Spacer(Modifier.height(18.dp))
+                            DrawerOption("الرئيسية") { showMenu = false; active = null }
+                            DrawerOption("الأشخاص") { showMenu = false; active = null }
+                            DrawerOption("الوثائق") { showMenu = false; active = null }
+                            DrawerOption("البحث") { showMenu = false }
+                            HorizontalDivider(color = Border, modifier = Modifier.padding(vertical = 10.dp))
+                            DrawerOption("الأمان والخصوصية") { showMenu = false }
+                            DrawerOption("الإعدادات") { showMenu = false }
+                            Spacer(Modifier.weight(1f))
+                            HorizontalDivider(color = Border)
+                            DrawerOption("حول مُستندي") { showMenu = false }
                         }
                     }
                 }
@@ -221,9 +295,9 @@ private fun MostanadiApp(store: SecureStore) {
         if (addPerson) AlertDialog(
             onDismissRequest = { addPerson = false; personName = "" },
             title = { Text("إضافة شخص") },
-            text = { OutlinedTextField(personName, { personName = it }, label = { Text("الاسم") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { if (personName.isNotBlank()) { store.addPerson(personName); people = store.people(); personName = ""; addPerson = false } }) { Text("حفظ") } },
-            dismissButton = { TextButton(onClick = { addPerson = false }) { Text("إلغاء") } }
+            text = { OutlinedTextField(personName, { personName = it }, label = { Text("اسم الشخص") }, singleLine = true) },
+            confirmButton = { TextButton(onClick = { if (personName.isNotBlank()) { store.addPerson(personName); people = store.people(); personName = ""; addPerson = false } }) { Text("حفظ", color = Green) } },
+            dismissButton = { TextButton(onClick = { addPerson = false; personName = "" }) { Text("إلغاء") } }
         )
         if (addRecord && active != null) AlertDialog(
             onDismissRequest = { addRecord = false; label = ""; value = "" },
@@ -234,8 +308,53 @@ private fun MostanadiApp(store: SecureStore) {
                     OutlinedTextField(value, { value = it }, label = { Text("القيمة") })
                 }
             },
-            confirmButton = { TextButton(onClick = { if (label.isNotBlank() && value.isNotBlank()) { store.addRecord(active!!.id, label, value); records = store.records(active!!.id); label = ""; value = ""; addRecord = false } }) { Text("حفظ مشفّر") } },
+            confirmButton = { TextButton(onClick = { if (label.isNotBlank() && value.isNotBlank()) { store.addRecord(active!!.id, label, value); records = store.records(active!!.id); label = ""; value = ""; addRecord = false } }) { Text("حفظ مشفّر", color = Green) } },
             dismissButton = { TextButton(onClick = { addRecord = false; label = ""; value = "" }) { Text("إلغاء") } }
         )
+    }
+}
+
+@Composable
+private fun SummaryTile(title: String, value: String, modifier: Modifier) {
+    Card(modifier, shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Column(Modifier.padding(16.dp)) {
+            Text(value, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, color = Green)
+            Text(title, color = Muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onDelete: () -> Unit) {
+    Card(shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.size(46.dp).background(GreenSoft, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Default.Person, null, tint = Green)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(person.name, color = Ink, fontWeight = FontWeight.SemiBold)
+                Text("ملف شخصي مستقل", color = Muted, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = onOpen) { Text("فتح", color = Green) }
+            IconButton(onClick = onDelete) { Icon(Icons.Default.Delete, "حذف", tint = Muted) }
+        }
+    }
+}
+
+@Composable
+private fun DrawerOption(label: String, onClick: () -> Unit) {
+    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth()) {
+        Text(label, Modifier.fillMaxWidth(), color = Ink, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+@Composable
+private fun EmptyTile(title: String, subtitle: String) {
+    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(17.dp)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(Icons.Default.FolderOpen, null, tint = Green, modifier = Modifier.size(32.dp))
+        Spacer(Modifier.height(9.dp))
+        Text(title, fontWeight = FontWeight.SemiBold, color = Ink)
+        Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
     }
 }
