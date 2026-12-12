@@ -1,0 +1,49 @@
+package ly.mostanadi.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ArabicSearchTest {
+    @Test
+    fun normalizesArabicLettersAndEasternDigits() {
+        assertEquals("اتصال 123", ArabicSearch.normalize("إِتِّصالٌ ١٢٣"))
+    }
+
+    @Test
+    fun matchesLibyanTelephoneQuestionToFormalField() {
+        assertTrue(ArabicSearch.matches("شن رقم التلفون متاع أحمد؟", "رقم الهاتف", "0912345678"))
+    }
+
+    @Test
+    fun matchesLibyanAddressQuestionToFormalField() {
+        assertTrue(ArabicSearch.matches("نبي نعرف وين ساكن", "عنوان السكن", "طرابلس"))
+    }
+
+    @Test
+    fun matchesPassportQuestionToFormalField() {
+        assertTrue(ArabicSearch.matches("هاتلي الباسبور", "رقم جواز السفر", "P1234567"))
+    }
+
+    @Test
+    fun searchesExtractedDocumentTextForEmploymentIntent() {
+        assertTrue(
+            ArabicSearch.matches(
+                "وين خدم قبل؟",
+                "النص المستخرج: السيرة الذاتية",
+                "الخبرة العملية: عمل في شركة تقنية لمدة خمس سنوات"
+            )
+        )
+    }
+
+    @Test
+    fun doesNotMatchUnrelatedField() {
+        assertFalse(ArabicSearch.matches("شن رقم التلفون؟", "تاريخ الميلاد", "1990/01/01"))
+    }
+
+    @Test
+    fun genericSearchCanFindValueTokens() {
+        assertTrue(ArabicSearch.matches("طرابلس", "عنوان", "طرابلس - ليبيا"))
+    }
+}
