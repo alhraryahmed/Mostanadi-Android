@@ -556,55 +556,13 @@ private fun EmptyTile(title: String, subtitle: String) {
 }
 
 
-/** Arabic/Libyan speech normalisation and document-intent matching. */
-private fun normalizeArabic(input: String): String = input.lowercase()
-    .replace(Regex("[\u064B-\u065F\u0670]"), "")
-    .replace(Regex("[أإآٱ]"), "ا")
-    .replace("ى", "ي")
-    .replace("ؤ", "و")
-    .replace("ئ", "ي")
-    .replace(Regex("""[^\p{L}\p{N}\s]"""), " ")
-    .replace(Regex("""\s+"""), " ").trim()
+/** Search implementation is isolated so its Arabic normalization can be unit-tested. */
+private fun normalizeArabic(input: String): String = ArabicSearch.normalize(input)
 
-private fun isCopyField(label: String): Boolean {
-    val key = normalizeArabic(label)
-    return key.contains("رقم الهاتف") || key.contains("رقم التلفون") || key.contains("رقم التليفون") ||
-        key.contains("الرقم الوطني") || key.contains("رقم وطني")
-}
+private fun isCopyField(label: String): Boolean = ArabicSearch.isSensitiveCopyField(label)
 
-private fun itemMatchesQuestion(question: String, row: DataRow): Boolean {
-    return matchesVoiceRequest(question, row)
-}
+private fun itemMatchesQuestion(question: String, row: DataRow): Boolean =
+    ArabicSearch.matches(question, row.label, row.value)
 
-private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean {
-    val q = normalizeArabic(spoken)
-    val label = normalizeArabic(row.label)
-    val groups = listOf(
-        listOf("رقم وطني", "الرقم الوطني", "وطني", "الرقم الشخصي"),
-        listOf("جواز", "جواز سفر", "الباسبور", "رقم الجواز"),
-        listOf("رقم هاتف", "رقم تلفون", "رقم تليفون", "الهاتف", "التلفون", "التليفون", "الموبايل"),
-        listOf("شهادة ميلاد", "ميلاد", "شهادة الولادة"),
-        listOf("بطاقة شخصية", "بطاقة", "هوية", "اثبات شخصية"),
-        listOf("رخصة قيادة", "رخصة", "سياقة"),
-        listOf("عقد زواج", "زواج"),
-        listOf("عقد ايجار", "ايجار"),
-        listOf("عنوان", "السكن", "مكان الاقامة"),
-        listOf("تاريخ الاصدار", "صدر الجواز", "اصدار الجواز"),
-        listOf("تاريخ الانتهاء", "ينتهي الجواز", "صلاحية الجواز"),
-        listOf("تاريخ الميلاد", "مواليد"),
-        listOf("وين خدم", "اماكن العمل", "الخبرة العملية", "الخبرات", "السيرة الذاتية", "وظائف", "مكان العمل")
-    )
-    val requestedGroups = groups.filter { group -> group.any { normalizeArabic(it) in q } }
-    if (requestedGroups.isNotEmpty()) {
-        return requestedGroups.any { group ->
-            group.any { normalizeArabic(it) in label } ||
-                (group.any { normalizeArabic(it) in q } &&
-                    label.startsWith("النص المستخرج:") && row.value.length > 60 &&
-                    (group.any { normalizeArabic(it) in listOf("السيرة الذاتية", "الخبرة العملية", "وين خدم", "اماكن العمل", "وظائف") }))
-        }
-    }
-    val ignored = setOf("هاتلي", "هات", "طلعلي", "طلع", "نبي", "ابي", "ابغي", "وريني", "اعطيني", "اعطني", "وين", "دورلي", "دور", "على", "في", "من", "ملف", "متاع", "حق", "لو", "سمحت", "يا", "و", "مع")
-    val tokens = q.split(" ").filter { it.length > 1 && it !in ignored }
-    return tokens.isNotEmpty() && tokens.any { it in label }
-}
-
+private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean =
+    ArabicSearch.matches(spoken, row.label, row.value)
