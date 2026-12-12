@@ -59,6 +59,25 @@ class SecureStoreInstrumentedTest {
     }
 
     @Test
+    fun peopleAndRecordsCanBeUpdatedAndDocumentsAreListedByOwner() {
+        store.addPerson("اسم قبل التعديل")
+        val person = store.people().single()
+        store.updatePerson(person.id, "اسم بعد التعديل")
+        assertEquals("اسم بعد التعديل", store.people().single().name)
+
+        store.addRecord(person.id, "رقم الهاتف", "0911111111")
+        val record = store.records(person.id).single()
+        store.updateRecord(record.id, "رقم الهاتف", "0922222222")
+        assertEquals("0922222222", store.records(person.id).single().value)
+
+        store.addRecord(person.id, "مرفق: بطاقة اختبار.pdf", "content://ly.mostanadi.test/document/1")
+        val document = store.documents().single()
+        assertEquals(person.id, document.personId)
+        assertEquals("اسم بعد التعديل", document.personName)
+        assertEquals("مرفق: بطاقة اختبار.pdf", document.label)
+    }
+
+    @Test
     fun storedPersonNameIsEncryptedAtRest() {
         val marker = "اسم-اختبار-غير-حقيقي-123"
         store.addPerson(marker)
