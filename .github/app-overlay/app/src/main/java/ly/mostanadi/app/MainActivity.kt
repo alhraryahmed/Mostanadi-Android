@@ -30,6 +30,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Description
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Lock
@@ -59,6 +62,7 @@ import kotlinx.coroutines.withContext
 
 internal data class PersonRow(val id: Long, val name: String, val unreadable: Boolean = false)
 internal data class DataRow(val id: Long, val label: String, val value: String, val unreadable: Boolean = false)
+internal data class DocumentRow(val id: Long, val personId: Long, val personName: String, val label: String, val uri: Uri)
 private data class ExtractedPreview(val personId: Long, val fileName: String, val text: String)
 private class VaultReadException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
@@ -160,6 +164,28 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
             put("name", VaultCipher.seal(name.trim()))
         })
     }
+    fun updatePerson(id: Long, name: String) {
+        writableDatabase.update("people", ContentValues().apply {
+            put("name", VaultCipher.seal(name.trim()))
+        }, "id=?", arrayOf(id.toString()))
+    }
+    fun documents(): List<DocumentRow> {
+        val out = mutableListOf<DocumentRow>()
+        readableDatabase.rawQuery(
+            "SELECT r.id,r.person_id,p.name,r.label,r.value FROM records r INNER JOIN people p ON p.id=r.person_id ORDER BY r.id DESC",
+            null
+        ).use { c ->
+            while (c.moveToNext()) {
+                val label = runCatching { VaultCipher.open(c.getString(3)) }.getOrNull().orEmpty()
+                if (label.startsWith("مرفق:")) {
+                    val personName = runCatching { VaultCipher.open(c.getString(2)) }.getOrDefault("شخص")
+                    val uri = runCatching { Uri.parse(VaultCipher.open(c.getString(4))) }.getOrNull()
+                    if (uri != null) out += DocumentRow(c.getLong(0), c.getLong(1), personName, label, uri)
+                }
+            }
+        }
+        return out
+    }
     private fun attachmentUris(personId: Long? = null): Set<Uri> {
         val out = linkedSetOf<Uri>()
         val sql = if (personId == null) "SELECT label,value FROM records" else "SELECT label,value FROM records WHERE person_id=?"
@@ -219,6 +245,12 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
             put("person_id", personId); put("label", VaultCipher.seal(label.trim())); put("value", VaultCipher.seal(value.trim()))
         })
     }
+    fun updateRecord(id: Long, label: String, value: String) {
+        writableDatabase.update("records", ContentValues().apply {
+            put("label", VaultCipher.seal(label.trim()))
+            put("value", VaultCipher.seal(value.trim()))
+        }, "id=?", arrayOf(id.toString()))
+    }
     fun deleteRecord(id: Long) {
         val attachment = readableDatabase.rawQuery(
             "SELECT label,value FROM records WHERE id=?", arrayOf(id.toString())
@@ -248,6 +280,9 @@ private fun MostanadiApp(store: SecureStore) {
     var addPerson by remember { mutableStateOf(false) }
     var addRecord by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    var section by remember { mutableStateOf("home") }
+    var editingPersonId by remember { mutableStateOf<Long?>(null) }
+    var editingRecordId by remember { mutableStateOf<Long?>(null) }
     var personName by remember { mutableStateOf("") }
     var label by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
@@ -334,6 +369,44 @@ private fun MostanadiApp(store: SecureStore) {
                         TextButton(onClick = { search = ""; if (active == null) active = null }) { Text("⌕", color = Green, style = MaterialTheme.typography.headlineSmall) }
                     }
                     if (active == null) {
+                        if (section == "documents") {
+                            val documents = store.documents()
+                            LazyColumn(
+                                Modifier.weight(1f).padding(horizontal = 18.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                contentPadding = PaddingValues(top = 20.dp, bottom = 18.dp)
+                            ) {
+                                item {
+                                    Text("إدارة الوثائق", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
+                                    Text("المرفقات المرتبطة بملفات الأشخاص", color = Muted, modifier = Modifier.padding(top = 5.dp))
+                                }
+                                if (documents.isEmpty()) {
+                                    item { EmptyTile("لا توجد وثائق مرفقة", "افتح ملف الشخص ثم أضف صورة أو ملف PDF.") }
+                                } else {
+                                    items(documents, key = { it.id }) { doc ->
+                                        Card(shape = RoundedCornerShape(16.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                                Icon(Icons.Default.Description, null, tint = Green, modifier = Modifier.size(30.dp))
+                                                Spacer(Modifier.width(10.dp))
+                                                Column(Modifier.weight(1f)) {
+                                                    Text(doc.label.removePrefix("مرفق: "), fontWeight = FontWeight.SemiBold, color = Ink)
+                                                    Text("ملف " + doc.personName, color = Muted, style = MaterialTheme.typography.bodySmall)
+                                                }
+                                                IconButton(onClick = {
+                                                    runCatching {
+                                                        val type = context.contentResolver.getType(doc.uri) ?: "*/*"
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(doc.uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+                                                    }.onFailure { attachmentStatus = "تعذر فتح الوثيقة. تحقق من توفر التطبيق المناسب." }
+                                                }) { Icon(Icons.Default.FolderOpen, "فتح الوثيقة", tint = Green) }
+                                                IconButton(onClick = { pendingDeleteRecordId = doc.id }) {
+                                                    Icon(Icons.Default.Delete, "حذف مرجع الوثيقة", tint = Muted)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else {
                         LazyColumn(
                             Modifier.weight(1f).padding(horizontal = 18.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -361,7 +434,9 @@ private fun MostanadiApp(store: SecureStore) {
                                 item { EmptyTile("لا توجد ملفات بعد", "ابدأ بإضافة أول شخص.") }
                             } else {
                                 items(people, key = { it.id }) { p ->
-                                    PersonTile(p, onOpen = { active = p; records = store.records(p.id); search = "" }, onDelete = {
+                                    PersonTile(p, onOpen = { active = p; records = store.records(p.id); search = "" }, onEdit = {
+                                        personName = p.name; editingPersonId = p.id; addPerson = true
+                                    }, onDelete = {
                                         store.deletePerson(p.id); people = store.people()
                                     })
                                 }
@@ -373,6 +448,7 @@ private fun MostanadiApp(store: SecureStore) {
                                     Text("بياناتك تُحفظ محلياً وتُشفّر على الجهاز.", color = Green, style = MaterialTheme.typography.bodySmall)
                                 }
                             }
+                        }
                         }
                     } else {
                         Column(Modifier.weight(1f).padding(18.dp)) {
@@ -439,11 +515,21 @@ private fun MostanadiApp(store: SecureStore) {
                                                     Spacer(Modifier.height(5.dp))
                                                     Text(item.value, color = Ink)
                                                 }
-                                                if (isCopyField(item.label) && !item.unreadable) {
-                                                    IconButton(onClick = {
+                                                if (!item.unreadable) {
+                                                    TextButton(onClick = {
                                                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                                         clipboard.setPrimaryClip(ClipData.newPlainText(item.label, item.value))
-                                                    }) { Icon(Icons.Default.ContentCopy, "نسخ ${item.label}", tint = Green) }
+                                                    }) {
+                                                        Icon(Icons.Default.ContentCopy, null, tint = Green)
+                                                        Spacer(Modifier.width(4.dp))
+                                                        Text("نسخ", color = Green)
+                                                    }
+                                                }
+                                                if (!item.unreadable) {
+                                                    IconButton(onClick = {
+                                                        label = item.label; value = item.value
+                                                        editingRecordId = item.id; addRecord = true
+                                                    }) { Icon(Icons.Default.Edit, "تعديل البيان", tint = Green) }
                                                 }
                                                 IconButton(onClick = { pendingDeleteRecordId = item.id }) {
                                                     Icon(Icons.Default.Delete, "حذف البيان", tint = Muted)
@@ -455,17 +541,17 @@ private fun MostanadiApp(store: SecureStore) {
                             }
                         }
                     }
-                    Row(Modifier.fillMaxWidth().background(Color.White).padding(vertical = 10.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton(onClick = { active = null; showMenu = false }) { Text("الرئيسية", color = Green) }
-                        TextButton(onClick = { active = null; showMenu = false }) { Text("الأشخاص", color = Muted) }
-                        TextButton(onClick = { active = null; showMenu = false }) { Text("الوثائق", color = Muted) }
+                    Row(Modifier.fillMaxWidth().background(Color.White).navigationBarsPadding().padding(vertical = 7.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        TextButton(onClick = { active = null; section = "home"; showMenu = false }) { Icon(Icons.Default.Home, null); Spacer(Modifier.width(4.dp)); Text("الرئيسية") }
+                        TextButton(onClick = { active = null; section = "people"; showMenu = false }) { Icon(Icons.Default.Person, null); Spacer(Modifier.width(4.dp)); Text("الأشخاص") }
+                        TextButton(onClick = { active = null; section = "documents"; showMenu = false }) { Icon(Icons.Default.Description, null); Spacer(Modifier.width(4.dp)); Text("الوثائق") }
                     }
                 }
                 if (showMenu) {
                     Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { showMenu = false }) {
                         Column(
-                            Modifier.align(Alignment.TopEnd).fillMaxHeight().width(300.dp)
-                                .background(Color.White).padding(horizontal = 20.dp, vertical = 22.dp)
+                            Modifier.align(Alignment.TopEnd).fillMaxHeight().widthIn(max = 320.dp).fillMaxWidth(0.84f)
+                                .background(Color.White).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp)
                                 .clickable(enabled = false) {},
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
@@ -476,10 +562,13 @@ private fun MostanadiApp(store: SecureStore) {
                             Spacer(Modifier.height(12.dp))
                             Text("ملفاتك في مكان واحد", color = Muted)
                             Spacer(Modifier.height(18.dp))
-                            DrawerOption("الرئيسية") { showMenu = false; active = null }
-                            DrawerOption("الأشخاص") { showMenu = false; active = null }
-                            DrawerOption("الوثائق") { showMenu = false; active = null }
-                            DrawerOption("البحث") { showMenu = false }
+                            DrawerOption("الرئيسية") { showMenu = false; active = null; section = "home" }
+                            DrawerOption("الأشخاص") { showMenu = false; active = null; section = "people" }
+                            DrawerOption("الوثائق") { showMenu = false; active = null; section = "documents" }
+                            DrawerOption("البحث") {
+                                showMenu = false
+                                if (active == null) people.firstOrNull()?.let { active = it; records = store.records(it.id) }
+                            }
                             HorizontalDivider(color = Border, modifier = Modifier.padding(vertical = 10.dp))
                             DrawerOption("الأمان والخصوصية") { showMenu = false }
                             DrawerOption("الإعدادات") { showMenu = false }
@@ -493,10 +582,18 @@ private fun MostanadiApp(store: SecureStore) {
         }
         if (addPerson) AlertDialog(
             onDismissRequest = { addPerson = false; personName = "" },
-            title = { Text("إضافة شخص") },
+            title = { Text(if (editingPersonId == null) "إضافة شخص" else "تعديل بيانات الشخص") },
             text = { OutlinedTextField(personName, { personName = it }, label = { Text("اسم الشخص") }, singleLine = true) },
-            confirmButton = { TextButton(onClick = { if (personName.isNotBlank()) { store.addPerson(personName); people = store.people(); personName = ""; addPerson = false } }) { Text("حفظ", color = Green) } },
-            dismissButton = { TextButton(onClick = { addPerson = false; personName = "" }) { Text("إلغاء") } }
+            confirmButton = { TextButton(onClick = {
+                if (personName.isNotBlank()) {
+                    val editId = editingPersonId
+                    if (editId == null) store.addPerson(personName) else store.updatePerson(editId, personName)
+                    people = store.people()
+                    active?.let { current -> if (current.id == editId) active = people.firstOrNull { it.id == editId } }
+                    personName = ""; editingPersonId = null; addPerson = false
+                }
+            }) { Text("حفظ", color = Green) } },
+            dismissButton = { TextButton(onClick = { addPerson = false; personName = ""; editingPersonId = null }) { Text("إلغاء") } }
         )
         if (pendingDeleteRecordId != null) AlertDialog(
             onDismissRequest = { pendingDeleteRecordId = null },
@@ -507,6 +604,7 @@ private fun MostanadiApp(store: SecureStore) {
                     val recordId = pendingDeleteRecordId!!
                     store.deleteRecord(recordId)
                     active?.let { records = store.records(it.id) }
+                    people = store.people()
                     pendingDeleteRecordId = null
                 }) { Text("حذف", color = MaterialTheme.colorScheme.error) }
             },
@@ -514,15 +612,22 @@ private fun MostanadiApp(store: SecureStore) {
         )
         if (addRecord && active != null) AlertDialog(
             onDismissRequest = { addRecord = false; label = ""; value = "" },
-            title = { Text("إضافة بيان إلى ${active!!.name}") },
+            title = { Text(if (editingRecordId == null) "إضافة بيان إلى ${active!!.name}" else "تعديل البيان") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(label, { label = it }, label = { Text("نوع البيان: رقم هاتف، عنوان...") })
                     OutlinedTextField(value, { value = it }, label = { Text("القيمة") })
                 }
             },
-            confirmButton = { TextButton(onClick = { if (label.isNotBlank() && value.isNotBlank()) { store.addRecord(active!!.id, label, value); records = store.records(active!!.id); label = ""; value = ""; addRecord = false } }) { Text("حفظ مشفّر", color = Green) } },
-            dismissButton = { TextButton(onClick = { addRecord = false; label = ""; value = "" }) { Text("إلغاء") } }
+            confirmButton = { TextButton(onClick = {
+                if (label.isNotBlank() && value.isNotBlank()) {
+                    val editId = editingRecordId
+                    if (editId == null) store.addRecord(active!!.id, label, value) else store.updateRecord(editId, label, value)
+                    records = store.records(active!!.id)
+                    label = ""; value = ""; editingRecordId = null; addRecord = false
+                }
+            }) { Text("حفظ مشفّر", color = Green) } },
+            dismissButton = { TextButton(onClick = { addRecord = false; label = ""; value = ""; editingRecordId = null }) { Text("إلغاء") } }
         )
     }
     if (extractionPreview != null && active?.id == extractionPreview!!.personId) {
@@ -558,7 +663,7 @@ private fun SummaryTile(title: String, value: String, modifier: Modifier) {
 }
 
 @Composable
-private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
     Card(shape = RoundedCornerShape(17.dp), colors = CardDefaults.cardColors(containerColor = Color.White)) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -571,6 +676,7 @@ private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onDelete: () -> Un
                 Text(if (person.unreadable) "تعذر فك التشفير؛ لا تحذف إلا إذا أردت إزالة هذا السجل" else "ملف شخصي مستقل", color = if (person.unreadable) MaterialTheme.colorScheme.error else Muted, style = MaterialTheme.typography.bodySmall)
             }
             TextButton(onClick = onOpen) { Text("فتح", color = Green) }
+            IconButton(onClick = onEdit) { Icon(Icons.Default.Edit, "تعديل بيانات الشخص", tint = Green) }
             IconButton(onClick = { confirmDelete = true }) { Icon(Icons.Default.Delete, "حذف", tint = Muted) }
         }
     }
