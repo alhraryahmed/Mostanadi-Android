@@ -50,8 +50,8 @@ jobs:
               # repositories opening brace. Do not consume whitespace: the
               # project settings may place the whole block on one line.
               s, count = re.subn(
-                  r"repositories\\s*\\{",
-                  'repositories {\\n        maven { url = uri("https://jitpack.io") }',
+                  r"repositories\s*\{",
+                  'repositories {\n        maven { url = uri("https://jitpack.io") }',
                   s
               )
               if count == 0:
