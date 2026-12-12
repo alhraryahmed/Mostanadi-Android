@@ -336,7 +336,8 @@ private fun MostanadiApp(store: SecureStore) {
         }
     }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull().orEmpty()
+        val alternatives = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
+        val spoken = ArabicSearch.bestVoiceQuery(alternatives).orEmpty()
         if (result.resultCode == android.app.Activity.RESULT_OK && spoken.isNotBlank()) {
             val otherPerson = people.firstOrNull { p -> active?.id != p.id && normalizeArabic(spoken).contains(normalizeArabic(p.name)) }
             if (otherPerson != null) {
@@ -557,7 +558,7 @@ private fun MostanadiApp(store: SecureStore) {
                 if (showMenu) {
                     Box(Modifier.fillMaxSize().background(Color(0x66000000)).clickable { showMenu = false }) {
                         Column(
-                            Modifier.align(Alignment.TopEnd).fillMaxHeight().widthIn(max = 320.dp).fillMaxWidth(0.84f)
+                            Modifier.align(Alignment.TopStart).fillMaxHeight().widthIn(max = 360.dp).fillMaxWidth(0.86f)
                                 .background(Color.White).statusBarsPadding().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 18.dp)
                                 .clickable(enabled = false) {},
                             verticalArrangement = Arrangement.spacedBy(4.dp)
