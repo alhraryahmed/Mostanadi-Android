@@ -75,6 +75,11 @@ class SecureStoreInstrumentedTest {
         assertEquals(person.id, document.personId)
         assertEquals("اسم بعد التعديل", document.personName)
         assertEquals("مرفق: بطاقة اختبار.pdf", document.label)
+
+        store.renameDocument(document.id, "بطاقة الهوية بعد التعديل.pdf")
+        assertEquals("مرفق: بطاقة الهوية بعد التعديل.pdf", store.documents().single().label)
+        store.deleteRecord(document.id)
+        assertTrue(store.documents().isEmpty())
     }
 
     @Test
