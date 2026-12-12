@@ -480,12 +480,39 @@ private fun isCopyField(label: String): Boolean {
 }
 
 private fun itemMatchesQuestion(question: String, row: DataRow): Boolean {
-    val q = normalizeArabic(question)
-    val label = normalizeArabic(row.label)
-    if ((q.contains("هاتف") || q.contains("تلفون") || q.contains("تليفون") || q.contains("موبايل")) &&
-        (label.contains("هاتف") || label.contains("تلفون") || label.contains("تليفون") || label.contains("موبايل"))) return true
-    if ((q.contains("وطني") || q.contains("رقم شخصي")) && (label.contains("وطني") || label.contains("رقم شخصي"))) return true
     return matchesVoiceRequest(question, row)
+}
+
+private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean {
+    val q = normalizeArabic(spoken)
+    val label = normalizeArabic(row.label)
+    val groups = listOf(
+        listOf("رقم وطني", "الرقم الوطني", "وطني", "الرقم الشخصي"),
+        listOf("جواز", "جواز سفر", "الباسبور", "رقم الجواز"),
+        listOf("رقم هاتف", "رقم تلفون", "رقم تليفون", "الهاتف", "التلفون", "التليفون", "الموبايل"),
+        listOf("شهادة ميلاد", "ميلاد", "شهادة الولادة"),
+        listOf("بطاقة شخصية", "بطاقة", "هوية", "اثبات شخصية"),
+        listOf("رخصة قيادة", "رخصة", "سياقة"),
+        listOf("عقد زواج", "زواج"),
+        listOf("عقد ايجار", "ايجار"),
+        listOf("عنوان", "السكن", "مكان الاقامة"),
+        listOf("تاريخ الاصدار", "صدر الجواز", "اصدار الجواز"),
+        listOf("تاريخ الانتهاء", "ينتهي الجواز", "صلاحية الجواز"),
+        listOf("تاريخ الميلاد", "مواليد"),
+        listOf("وين خدم", "اماكن العمل", "الخبرة العملية", "الخبرات", "السيرة الذاتية", "وظائف", "مكان العمل")
+    )
+    val requestedGroups = groups.filter { group -> group.any { normalizeArabic(it) in q } }
+    if (requestedGroups.isNotEmpty()) {
+        return requestedGroups.any { group ->
+            group.any { normalizeArabic(it) in label } ||
+                (group.any { normalizeArabic(it) in q } &&
+                    label.startsWith("النص المستخرج:") && row.value.length > 60 &&
+                    (group.any { normalizeArabic(it) in listOf("السيرة الذاتية", "الخبرة العملية", "وين خدم", "اماكن العمل", "وظائف") }))
+        }
+    }
+    val ignored = setOf("هاتلي", "هات", "طلعلي", "طلع", "نبي", "ابي", "ابغي", "وريني", "اعطيني", "اعطني", "وين", "دورلي", "دور", "على", "في", "من", "ملف", "متاع", "حق", "لو", "سمحت", "يا", "و", "مع")
+    val tokens = q.split(" ").filter { it.length > 1 && it !in ignored }
+    return tokens.isNotEmpty() && tokens.any { it in label }
 }
 
 private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean {
