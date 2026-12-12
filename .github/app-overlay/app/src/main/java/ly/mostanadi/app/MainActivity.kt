@@ -169,6 +169,9 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
             put("name", VaultCipher.seal(name.trim()))
         }, "id=?", arrayOf(id.toString()))
     }
+    fun recordCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM records", null).use { c ->
+        if (c.moveToFirst()) c.getInt(0) else 0
+    }
     fun documents(): List<DocumentRow> {
         val out = mutableListOf<DocumentRow>()
         readableDatabase.rawQuery(
@@ -413,18 +416,18 @@ private fun MostanadiApp(store: SecureStore) {
                             contentPadding = PaddingValues(top = 20.dp, bottom = 18.dp)
                         ) {
                             item {
-                                Text("مرحباً بك", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
-                                Text("كل ملفاتك وبياناتك في مكان واحد.", color = Muted, modifier = Modifier.padding(top = 5.dp))
+                                Text(if (section == "people") "إدارة الأشخاص" else "مرحباً بك", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
+                                Text(if (section == "people") "أضف الأشخاص ونظّم ملفاتهم وبياناتهم." else "كل ملفاتك وبياناتك في مكان واحد.", color = Muted, modifier = Modifier.padding(top = 5.dp))
                             }
                             item {
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     SummaryTile("الأشخاص", people.size.toString(), Modifier.weight(1f))
-                                    SummaryTile("البيانات المحفوظة", "—", Modifier.weight(1f))
+                                    SummaryTile("البيانات المحفوظة", store.recordCount().toString(), Modifier.weight(1f))
                                 }
                             }
                             item {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("ملفات الأشخاص", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                    Text(if (section == "people") "قائمة الأشخاص" else "ملفات الأشخاص", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                     FilledTonalButton(onClick = { addPerson = true }) {
                                         Icon(Icons.Default.Add, null); Spacer(Modifier.width(5.dp)); Text("إضافة")
                                     }
@@ -581,7 +584,7 @@ private fun MostanadiApp(store: SecureStore) {
             }
         }
         if (addPerson) AlertDialog(
-            onDismissRequest = { addPerson = false; personName = "" },
+            onDismissRequest = { addPerson = false; personName = ""; editingPersonId = null },
             title = { Text(if (editingPersonId == null) "إضافة شخص" else "تعديل بيانات الشخص") },
             text = { OutlinedTextField(personName, { personName = it }, label = { Text("اسم الشخص") }, singleLine = true) },
             confirmButton = { TextButton(onClick = {
@@ -611,7 +614,7 @@ private fun MostanadiApp(store: SecureStore) {
             dismissButton = { TextButton(onClick = { pendingDeleteRecordId = null }) { Text("إلغاء") } }
         )
         if (addRecord && active != null) AlertDialog(
-            onDismissRequest = { addRecord = false; label = ""; value = "" },
+            onDismissRequest = { addRecord = false; label = ""; value = ""; editingRecordId = null },
             title = { Text(if (editingRecordId == null) "إضافة بيان إلى ${active!!.name}" else "تعديل البيان") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
