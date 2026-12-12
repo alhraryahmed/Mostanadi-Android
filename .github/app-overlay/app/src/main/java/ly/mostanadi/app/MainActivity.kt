@@ -366,6 +366,27 @@ private fun MostanadiApp(store: SecureStore) {
             voiceStatus = "تعذر التعرف على الصوت. تأكد من إذن الميكروفون وخدمة الكتابة بالصوت، أو استخدم البحث الكتابي."
         }
     }
+    val startVoiceRecognition = {
+        if (SpeechRecognizer.isRecognitionAvailable(context)) {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر كل البيانات المطلوبة")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            }
+            voiceLauncher.launch(intent)
+        } else {
+            voiceStatus = "خدمة التعرف على الكلام غير متاحة على هذا الهاتف. استخدم البحث الكتابي."
+        }
+    }
+    val voicePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) startVoiceRecognition()
+        else voiceStatus = "يلزم السماح باستخدام الميكروفون لتفعيل البحث الصوتي."
+    }
+
     val colors = lightColorScheme(
         primary = Green, onPrimary = Color.White, secondary = Green,
         background = Page, surface = Color.White, onSurface = Ink,
@@ -556,15 +577,11 @@ private fun MostanadiApp(store: SecureStore) {
                                 trailingIcon = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(onClick = {
-                                            if (SpeechRecognizer.isRecognitionAvailable(context)) {
-                                                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
-                                                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
-                                                    putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر المستند المطلوب")
-                                                }
-                                                voiceLauncher.launch(intent)
-                                            } else voiceStatus = "خدمة التعرف على الكلام غير متاحة على هذا الهاتف. استخدم البحث الكتابي."
+                                            if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                                startVoiceRecognition()
+                                            } else {
+                                                voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                            }
                                         }) { Icon(Icons.Default.Mic, "بحث صوتي باللهجة الليبية", tint = Green) }
                                         Icon(Icons.Default.Search, null, tint = Green)
                                     }
@@ -578,7 +595,15 @@ private fun MostanadiApp(store: SecureStore) {
                                 Text(voiceStatus, color = Green, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
                             }
                             Spacer(Modifier.height(16.dp))
-                            Text(if (search.isBlank()) "اسأل عن معلومة" else "نتائج البحث", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                            Text(
+                                when {
+                                    manageRecords && search.isBlank() -> "كل البيانات المحفوظة"
+                                    search.isBlank() -> "اسأل عن معلومة"
+                                    else -> "نتائج البحث"
+                                },
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                             Spacer(Modifier.height(10.dp))
                             val shown = if (search.isBlank() && manageRecords) records
                                 else if (search.isBlank()) emptyList()
@@ -588,7 +613,10 @@ private fun MostanadiApp(store: SecureStore) {
                             if (search.isBlank() && !manageRecords) {
                                 EmptyTile("بيانات هذا الملف خاصة", "اكتب سؤالك أو اختر «عرض كل البيانات» لإدارة الحقول المحفوظة.")
                             } else if (shown.isEmpty()) {
-                                EmptyTile("لا توجد بيانات محفوظة", "أضف بياناً جديداً باستخدام زر «بيان» أعلى الملف.")
+                                EmptyTile(
+                                    if (search.isBlank()) "لا توجد بيانات محفوظة" else "لم نعثر على إجابة",
+                                    if (search.isBlank()) "أضف بياناً جديداً باستخدام زر «بيان» أعلى الملف." else "جرّب صياغة أخرى أو تحقق من الحقول المحفوظة."
+                                )
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     items(shown, key = { it.id }) { item ->
