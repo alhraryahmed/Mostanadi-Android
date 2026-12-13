@@ -841,6 +841,7 @@ private fun MostanadiApp(store: SecureStore) {
                             }
                             Spacer(Modifier.height(18.dp))
                             DrawerOption("الرئيسية", selected = active == null && section == "home") { showMenu = false; active = null; section = "home" }
+                            DrawerOption("إدارة الأشخاص", selected = active == null && section == "people") { showMenu = false; active = null; section = "people" }
                             DrawerOption("إدارة الوثائق", selected = active == null && section == "documents") { showMenu = false; active = null; section = "documents" }
                             HorizontalDivider(color = Border, modifier = Modifier.padding(vertical = 10.dp))
                             DrawerOption("الأمان والخصوصية") {
@@ -1243,29 +1244,27 @@ private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean =
 
 @Composable
 private fun MostanadiSplash(onFinished: () -> Unit) {
-    val reveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        delay(400)
-        reveal.animateTo(1f, animationSpec = tween(durationMillis = 1800))
-        delay(120)
+        delay(8000)
         onFinished()
     }
-    Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    Box(
+        Modifier.fillMaxSize().background(Color.White),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(28.dp)
+        ) {
             Image(
-                painter = painterResource(R.drawable.splash_document),
+                painter = painterResource(R.drawable.ic_mostanadi),
                 contentDescription = "شعار مُستندي",
-                modifier = Modifier.size(112.dp)
+                modifier = Modifier.size(210.dp)
             )
-            Image(
-                painter = painterResource(R.drawable.splash_word),
-                contentDescription = "مُستندي",
-                modifier = Modifier.width(286.dp).height(76.dp).drawWithContent {
-                    val visibleWidth = size.width * reveal.value
-                    clipRect(left = size.width - visibleWidth, top = 0f, right = size.width, bottom = size.height) {
-                        this@drawWithContent.drawContent()
-                    }
-                }
+            CircularProgressIndicator(
+                modifier = Modifier.size(30.dp),
+                color = Color(0xFFC6A533),
+                strokeWidth = 3.dp
             )
         }
     }
