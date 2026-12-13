@@ -89,7 +89,7 @@ class MainActivity : FragmentActivity() {
         val splashScreen = installSplashScreen()
         val splashStartedAt = android.os.SystemClock.uptimeMillis()
         splashScreen.setKeepOnScreenCondition {
-            android.os.SystemClock.uptimeMillis() - splashStartedAt < 350L
+            android.os.SystemClock.uptimeMillis() - splashStartedAt < 0L
         }
         super.onCreate(savedInstanceState)
         val store = SecureStore(this)
@@ -1245,7 +1245,7 @@ private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean =
 @Composable
 private fun MostanadiSplash(onFinished: () -> Unit) {
     LaunchedEffect(Unit) {
-        delay(8000)
+        delay(2000)
         onFinished()
     }
     Box(
