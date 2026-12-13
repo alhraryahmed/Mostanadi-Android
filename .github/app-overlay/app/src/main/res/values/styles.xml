@@ -12,8 +12,8 @@
 
     <style name="Theme.Mostanadi.Starting" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#FFFFFF</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/avd_mostanadi</item>
-        <item name="windowSplashScreenAnimationDuration">1000</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_document</item>
+        <item name="windowSplashScreenAnimationDuration">350</item>
         <item name="postSplashScreenTheme">@style/Theme.Mostanadi</item>
     </style>
 </resources>
