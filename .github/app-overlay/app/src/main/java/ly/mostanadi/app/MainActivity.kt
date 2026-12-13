@@ -455,24 +455,34 @@ private fun MostanadiApp(store: SecureStore) {
         }
     }
     val startVoiceRecognition = {
-        if (SpeechRecognizer.isRecognitionAvailable(context)) {
-            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
-                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
-                putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر كل البيانات المطلوبة")
-                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+        try {
+            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                voiceStatus = "خدمة التعرف على الكلام غير متاحة على هذا الهاتف. استخدم البحث الكتابي."
+            } else {
+                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+                    putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر كل البيانات المطلوبة")
+                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                }
+                voiceLauncher.launch(intent)
             }
-            voiceLauncher.launch(intent)
-        } else {
-            voiceStatus = "خدمة التعرف على الكلام غير متاحة على هذا الهاتف. استخدم البحث الكتابي."
+        } catch (error: Exception) {
+            voiceStatus = when (error) {
+                is SecurityException -> "تعذر تشغيل الميكروفون. راجع إذن التسجيل من إعدادات التطبيق."
+                else -> "تعذر فتح خدمة البحث الصوتي على الهاتف. تأكد من تفعيل خدمة Google للكتابة بالصوت ثم أعد المحاولة."
+            }
         }
     }
     val voicePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) startVoiceRecognition()
-        else voiceStatus = "يلزم السماح باستخدام الميكروفون لتفعيل البحث الصوتي."
+        if (granted) {
+            startVoiceRecognition()
+        } else {
+            voiceStatus = "يلزم السماح باستخدام الميكروفون لتفعيل البحث الصوتي."
+        }
     }
 
     val colors = lightColorScheme(
@@ -718,10 +728,14 @@ private fun MostanadiApp(store: SecureStore) {
                                 trailingIcon = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         IconButton(onClick = {
-                                            if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                                                startVoiceRecognition()
-                                            } else {
-                                                voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                            try {
+                                                if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                                                    startVoiceRecognition()
+                                                } else {
+                                                    voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                                }
+                                            } catch (error: Exception) {
+                                                voiceStatus = "تعذر طلب إذن الميكروفون. افتح إعدادات التطبيق واسمح باستخدام الميكروفون."
                                             }
                                         }) { Icon(Icons.Default.Mic, "بحث صوتي باللهجة الليبية", tint = Green) }
                                         Icon(Icons.Default.Search, null, tint = Green)
