@@ -19,6 +19,9 @@ import androidx.biometric.BiometricManager
 import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
@@ -371,8 +374,21 @@ private fun MostanadiApp(store: SecureStore) {
         if (biometricAvailable) biometricPrompt.authenticate(biometricPromptInfo)
         else biometricMessage = "لا توجد بصمة قوية مسجلة على الجهاز. سجّل بصمتك من إعدادات الهاتف أولاً."
     }
-    LaunchedEffect(initiallyBiometricEnabled) {
-        if (initiallyBiometricEnabled) requestBiometric()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, biometricEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_STOP -> {
+                    if (biometricEnabled) appUnlocked = false
+                }
+                Lifecycle.Event.ON_START -> {
+                    if (biometricEnabled && !appUnlocked) requestBiometric()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && active != null) {
