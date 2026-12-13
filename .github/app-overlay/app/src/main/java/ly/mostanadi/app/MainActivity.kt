@@ -1245,6 +1245,7 @@ private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean =
 private fun MostanadiSplash(onFinished: () -> Unit) {
     val reveal = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
+        delay(400)
         reveal.animateTo(1f, animationSpec = tween(durationMillis = 1800))
         delay(120)
         onFinished()
