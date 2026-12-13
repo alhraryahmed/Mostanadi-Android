@@ -79,11 +79,9 @@ class MainActivity : FragmentActivity() {
         val splashScreen = installSplashScreen()
         val splashStartedAt = android.os.SystemClock.uptimeMillis()
         splashScreen.setKeepOnScreenCondition {
-            android.os.SystemClock.uptimeMillis() - splashStartedAt < 1200L
+            android.os.SystemClock.uptimeMillis() - splashStartedAt < 2000L
         }
         super.onCreate(savedInstanceState)
-        // Keep sensitive document screens out of screenshots and non-secure displays.
-        window.setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val store = SecureStore(this)
         setContent { MostanadiApp(store) }
     }
@@ -550,6 +548,7 @@ private fun MostanadiApp(store: SecureStore) {
                                 recordCount = store.recordCount(),
                                 documentCount = store.documents().size,
                                 recentPeople = people.take(3),
+                                recentDocuments = store.documents().take(3),
                                 onPeople = { section = "people" },
                                 onDocuments = { section = "documents" },
                                 onOpenPerson = { person ->
@@ -994,6 +993,7 @@ private fun HomeDashboard(
     recordCount: Int,
     documentCount: Int,
     recentPeople: List<PersonRow>,
+    recentDocuments: List<DocumentRow>,
     onPeople: () -> Unit,
     onDocuments: () -> Unit,
     onOpenPerson: (PersonRow) -> Unit
@@ -1004,38 +1004,67 @@ private fun HomeDashboard(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         item {
-            Column(
-                Modifier.fillMaxWidth()
-                    .background(
-                        Brush.linearGradient(listOf(Color(0xFF123B72), Color(0xFF087E9B))),
-                        RoundedCornerShape(24.dp)
-                    )
-                    .padding(22.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .background(Color(0xFFEAF3FF), RoundedCornerShape(22.dp))
+                    .border(1.dp, Color(0xFFD7E7FA), RoundedCornerShape(22.dp))
+                    .padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("أهلاً بك في مُستندي", color = Color.White, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(7.dp))
-                Text("كل وثائقك وملفاتك منظمة، محفوظة، وسهلة الوصول.", color = Color(0xFFE3F1FF), style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(18.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(Icons.Default.Lock, null, tint = Color(0xFFFFD477))
-                    Spacer(Modifier.width(8.dp))
-                    Text("خصوصيتك أولويتنا — تخزين محلي مشفّر", color = Color.White, style = MaterialTheme.typography.labelMedium)
+                Column(Modifier.weight(1f)) {
+                    Text("مرحباً بك في", color = Ink, style = MaterialTheme.typography.titleMedium)
+                    Text("مُستندي", color = Color(0xFF123B72), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(7.dp))
+                    Text("إدارة وثائقك وملفاتك بكل سهولة وأمان.", color = Color(0xFF425875), style = MaterialTheme.typography.bodySmall)
+                }
+                Box(
+                    Modifier.size(86.dp).background(Color(0xFFD6E8FF), RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(54.dp))
                 }
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeStatCard("الأشخاص", peopleCount.toString(), Icons.Default.Person, Modifier.weight(1f))
+                HomeActionCard("إدارة الوثائق", "عرض وإضافة الوثائق", Icons.Default.FolderOpen, Modifier.weight(1f), onDocuments)
+                HomeActionCard("إدارة الأشخاص", "عرض وإدارة الأشخاص", Icons.Default.Groups, Modifier.weight(1f), onPeople)
+            }
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 HomeStatCard("الوثائق", documentCount.toString(), Icons.Default.Description, Modifier.weight(1f))
+                HomeStatCard("الأشخاص", peopleCount.toString(), Icons.Default.Groups, Modifier.weight(1f))
                 HomeStatCard("البيانات", recordCount.toString(), Icons.Default.FolderOpen, Modifier.weight(1f))
             }
         }
         item {
-            Text("الوصول السريع", color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeActionCard("إدارة الأشخاص", "إدارة الملفات والبيانات", Icons.Default.Person, Modifier.weight(1f), onPeople)
-                HomeActionCard("إدارة الوثائق", "عرض المرفقات", Icons.Default.Description, Modifier.weight(1f), onDocuments)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("أحدث الوثائق", color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onDocuments) { Text("عرض الكل", color = Green) }
+            }
+        }
+        if (recentDocuments.isEmpty()) {
+            item { EmptyTile("لا توجد وثائق بعد", "أضف وثيقة من قسم إدارة الوثائق لتظهر هنا.") }
+        } else {
+            items(recentDocuments, key = { "home-document-${it.id}" }) { document ->
+                Card(
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onDocuments),
+                    shape = RoundedCornerShape(15.dp),
+                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                ) {
+                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(27.dp))
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(document.label, color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text(document.personName, color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.Default.ArrowBack, null, tint = Muted)
+                    }
+                }
             }
         }
         item {
@@ -1047,7 +1076,7 @@ private fun HomeDashboard(
             items(recentPeople, key = { "home-person-${it.id}" }) { person ->
                 Card(
                     modifier = Modifier.fillMaxWidth().clickable { onOpenPerson(person) },
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(15.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
                 ) {
