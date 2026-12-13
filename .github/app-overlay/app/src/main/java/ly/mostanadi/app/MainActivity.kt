@@ -436,53 +436,59 @@ private fun MostanadiApp(store: SecureStore) {
         }
     }
     val voiceLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        val alternatives = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
-        val spoken = ArabicSearch.bestVoiceQuery(alternatives).orEmpty()
-        if (result.resultCode == android.app.Activity.RESULT_OK && spoken.isNotBlank()) {
-            val otherPerson = people.firstOrNull { p -> active?.id != p.id && normalizeArabic(spoken).contains(normalizeArabic(p.name)) }
-            if (otherPerson != null) {
-                voiceResultIds = emptySet()
-                voiceStatus = "الطلب يخص ${otherPerson.name}. افتح ملفه أولاً حتى لا تختلط البيانات."
+        try {
+            val alternatives = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS).orEmpty()
+            val spoken = ArabicSearch.bestVoiceQuery(alternatives).orEmpty()
+            if (result.resultCode == android.app.Activity.RESULT_OK && spoken.isNotBlank()) {
+                val otherPerson = people.firstOrNull { p -> active?.id != p.id && normalizeArabic(spoken).contains(normalizeArabic(p.name)) }
+                if (otherPerson != null) {
+                    voiceResultIds = emptySet()
+                    voiceStatus = "الطلب يخص ${otherPerson.name}. افتح ملفه أولاً حتى لا تختلط البيانات."
+                } else {
+                    val found = records.filter { matchesVoiceRequest(spoken, it) }
+                    manageRecords = false
+                    voiceResultIds = found.map { it.id }.toSet()
+                    voiceStatus = if (found.isEmpty()) "لم أعثر على معلومة مطابقة في ملف ${active?.name}. جرّب صياغة السؤال بطريقة أخرى." else "تم البحث في ملف ${active?.name}، وعثرت على ${found.size} نتيجة."
+                    search = spoken
+                }
             } else {
-                val found = records.filter { matchesVoiceRequest(spoken, it) }
-                manageRecords = false
-                voiceResultIds = found.map { it.id }.toSet()
-                voiceStatus = if (found.isEmpty()) "لم أعثر على معلومة مطابقة في ملف ${active?.name}. جرّب صياغة السؤال بطريقة أخرى." else "تم البحث في ملف ${active?.name}، وعثرت على ${found.size} نتيجة."
-                search = spoken
+                voiceStatus = "لم يتم التقاط كلام. تحقق من خدمة Google للكتابة بالصوت وحاول مجدداً."
             }
-        } else {
-            voiceStatus = "تعذر التعرف على الصوت. تأكد من إذن الميكروفون وخدمة الكتابة بالصوت، أو استخدم البحث الكتابي."
+        } catch (error: Exception) {
+            voiceStatus = "حدث خطأ أثناء معالجة نتيجة الصوت. يمكنك استخدام البحث الكتابي."
         }
     }
     val startVoiceRecognition = {
         try {
-            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                voiceStatus = "خدمة التعرف على الكلام غير متاحة على هذا الهاتف. استخدم البحث الكتابي."
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر كل البيانات المطلوبة")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
+            }
+            val handler = intent.resolveActivity(context.packageManager)
+            if (handler == null) {
+                voiceStatus = "لا توجد خدمة للتعرف على الصوت على الهاتف. فعّل خدمة Google للكتابة بالصوت أو استخدم البحث الكتابي."
+            } else if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+                voiceStatus = "خدمة التعرف على الكلام غير متاحة حالياً. استخدم البحث الكتابي."
             } else {
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
-                    putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر كل البيانات المطلوبة")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                }
                 voiceLauncher.launch(intent)
             }
+        } catch (error: SecurityException) {
+            voiceStatus = "تم منع الوصول إلى الميكروفون. اسمح بإذن الميكروفون من إعدادات التطبيق."
+        } catch (error: android.content.ActivityNotFoundException) {
+            voiceStatus = "لم يتم العثور على تطبيق للتعرف على الصوت. فعّل خدمة Google للكتابة بالصوت."
         } catch (error: Exception) {
-            voiceStatus = when (error) {
-                is SecurityException -> "تعذر تشغيل الميكروفون. راجع إذن التسجيل من إعدادات التطبيق."
-                else -> "تعذر فتح خدمة البحث الصوتي على الهاتف. تأكد من تفعيل خدمة Google للكتابة بالصوت ثم أعد المحاولة."
-            }
+            voiceStatus = "تعذر تشغيل البحث الصوتي حالياً. أعد المحاولة أو استخدم البحث الكتابي."
         }
     }
     val voicePermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        if (granted) {
-            startVoiceRecognition()
-        } else {
-            voiceStatus = "يلزم السماح باستخدام الميكروفون لتفعيل البحث الصوتي."
-        }
+        if (granted) startVoiceRecognition()
+        else voiceStatus = "يلزم السماح باستخدام الميكروفون لتفعيل البحث الصوتي."
     }
 
     val colors = lightColorScheme(
