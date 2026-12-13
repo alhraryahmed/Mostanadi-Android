@@ -154,11 +154,13 @@ jobs:
           disable-linux-hw-accel: false
           emulator-boot-timeout: 600
           script: gradle --no-daemon connectedDebugAndroidTest
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Upload APK
+      - name: Build final APK
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/مستندي.apk
+      - name: Upload final APK
         uses: actions/upload-artifact@v4
         with:
-          name: Mostanadi-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: مستندي
+          path: app/build/outputs/apk/release/مستندي.apk
           if-no-files-found: error
