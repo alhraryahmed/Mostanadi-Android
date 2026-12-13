@@ -8,7 +8,6 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
@@ -468,20 +467,23 @@ private fun MostanadiApp(store: SecureStore) {
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             }
-            val handler = intent.resolveActivity(context.packageManager)
-            if (handler == null) {
-                voiceStatus = "لا توجد خدمة للتعرف على الصوت على الهاتف. فعّل خدمة Google للكتابة بالصوت أو استخدم البحث الكتابي."
-            } else if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                voiceStatus = "خدمة التعرف على الكلام غير متاحة حالياً. استخدم البحث الكتابي."
-            } else {
-                voiceLauncher.launch(intent)
-            }
+            // Launch the system speech-recognition activity directly.
+            // Some Xiaomi builds report SpeechRecognizer unavailable while the
+            // external recognition activity is actually installed and usable.
+            voiceLauncher.launch(intent)
         } catch (error: SecurityException) {
             voiceStatus = "تم منع الوصول إلى الميكروفون. اسمح بإذن الميكروفون من إعدادات التطبيق."
         } catch (error: android.content.ActivityNotFoundException) {
             voiceStatus = "لم يتم العثور على تطبيق للتعرف على الصوت. فعّل خدمة Google للكتابة بالصوت."
+        } catch (error: android.content.ActivityNotFoundException) {
+            android.util.Log.e("MostanadiVoice", "Speech recognition activity not found", error)
+            voiceStatus = "لا توجد خدمة بحث صوتي مثبتة أو مفعّلة على الهاتف. فعّل الكتابة بالصوت من إعدادات لوحة المفاتيح أو استخدم البحث الكتابي."
+        } catch (error: SecurityException) {
+            android.util.Log.e("MostanadiVoice", "Microphone permission/security error", error)
+            voiceStatus = "تعذر الوصول إلى خدمة الصوت. تحقق من إذن الميكروفون وإعدادات الخصوصية."
         } catch (error: Exception) {
-            voiceStatus = "تعذر تشغيل البحث الصوتي حالياً. أعد المحاولة أو استخدم البحث الكتابي."
+            android.util.Log.e("MostanadiVoice", "Unable to launch speech recognition", error)
+            voiceStatus = "تعذر تشغيل الصوت (${error.javaClass.simpleName}). أعد المحاولة؛ وإذا تكرر الخطأ أرسل هذه الرسالة للدعم."
         }
     }
     val voicePermissionLauncher = rememberLauncherForActivityResult(
