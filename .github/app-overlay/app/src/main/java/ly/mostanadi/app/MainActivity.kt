@@ -25,6 +25,13 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.res.painterResource
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -82,7 +89,7 @@ class MainActivity : FragmentActivity() {
         val splashScreen = installSplashScreen()
         val splashStartedAt = android.os.SystemClock.uptimeMillis()
         splashScreen.setKeepOnScreenCondition {
-            android.os.SystemClock.uptimeMillis() - splashStartedAt < 2000L
+            android.os.SystemClock.uptimeMillis() - splashStartedAt < 350L
         }
         super.onCreate(savedInstanceState)
         val store = SecureStore(this)
@@ -298,6 +305,7 @@ private val Border = Color(0xFFE5EAF1)
 
 @Composable
 private fun MostanadiApp(store: SecureStore) {
+    var showSplash by remember { mutableStateOf(true) }
     var people by remember { mutableStateOf(store.people()) }
     var active by remember { mutableStateOf<PersonRow?>(null) }
     var records by remember { mutableStateOf(emptyList<DataRow>()) }
@@ -565,7 +573,6 @@ private fun MostanadiApp(store: SecureStore) {
                                 documentCount = store.documents().size,
                                 recentPeople = people.take(3),
                                 recentDocuments = store.documents().take(3),
-                                onPeople = { section = "people" },
                                 onDocuments = { section = "documents" },
                                 onOpenPerson = { person ->
                                     active = person
@@ -867,6 +874,7 @@ private fun MostanadiApp(store: SecureStore) {
                 }
             }
         }
+        if (showSplash) MostanadiSplash { showSplash = false }
         if (showSettings) AlertDialog(
             onDismissRequest = { showSettings = false; biometricMessage = "" },
             title = { Text("الإعدادات") },
@@ -1010,7 +1018,6 @@ private fun HomeDashboard(
     documentCount: Int,
     recentPeople: List<PersonRow>,
     recentDocuments: List<DocumentRow>,
-    onPeople: () -> Unit,
     onDocuments: () -> Unit,
     onOpenPerson: (PersonRow) -> Unit
 ) {
@@ -1039,12 +1046,6 @@ private fun HomeDashboard(
                 ) {
                     Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(54.dp))
                 }
-            }
-        }
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                HomeActionCard("إدارة الوثائق", "عرض وإضافة الوثائق", Icons.Default.FolderOpen, Modifier.weight(1f), onDocuments)
-                HomeActionCard("إدارة الأشخاص", "عرض وإدارة الأشخاص", Icons.Default.Groups, Modifier.weight(1f), onPeople)
             }
         }
         item {
@@ -1239,3 +1240,32 @@ private fun itemMatchesQuestion(question: String, row: DataRow): Boolean =
 
 private fun matchesVoiceRequest(spoken: String, row: DataRow): Boolean =
     ArabicSearch.matches(spoken, row.label, row.value)
+
+@Composable
+private fun MostanadiSplash(onFinished: () -> Unit) {
+    val reveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        reveal.animateTo(1f, animationSpec = tween(durationMillis = 1800))
+        delay(120)
+        onFinished()
+    }
+    Box(Modifier.fillMaxSize().background(Color.White), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            Image(
+                painter = painterResource(R.drawable.splash_document),
+                contentDescription = "شعار مُستندي",
+                modifier = Modifier.size(112.dp)
+            )
+            Image(
+                painter = painterResource(R.drawable.splash_word),
+                contentDescription = "مُستندي",
+                modifier = Modifier.width(286.dp).height(76.dp).drawWithContent {
+                    val visibleWidth = size.width * reveal.value
+                    clipRect(left = size.width - visibleWidth, top = 0f, right = size.width, bottom = size.height) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
+            )
+        }
+    }
+}
