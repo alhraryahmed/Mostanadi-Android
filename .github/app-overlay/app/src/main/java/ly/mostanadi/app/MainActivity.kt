@@ -540,7 +540,8 @@ private fun MostanadiApp(store: SecureStore) {
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             }
             voicePartialText = ""
-            voiceStatus = "جارٍ فتح خدمة التعرف على الكلام…"
+            voiceListening = true
+            voiceStatus = "جارٍ الاستماع إلى طلبك…"
             activity.openSpeechRecognizer(intent)
         } catch (error: SecurityException) {
             voiceListening = false
@@ -1201,9 +1202,9 @@ private fun HomeDashboard(
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                HomeStatCard("الوثائق", documentCount.toString(), Icons.Default.Description, Modifier.weight(1f))
-                HomeStatCard("الأشخاص", peopleCount.toString(), Icons.Default.Groups, Modifier.weight(1f))
-                HomeStatCard("البيانات", recordCount.toString(), Icons.Default.FolderOpen, Modifier.weight(1f))
+                HomeStatCard("الوثائق", documentCount.toString(), Modifier.weight(1f))
+                HomeStatCard("الأشخاص", peopleCount.toString(), Modifier.weight(1f))
+                HomeStatCard("البيانات", recordCount.toString(), Modifier.weight(1f))
             }
         }
         item {
@@ -1262,14 +1263,8 @@ private fun HomeDashboard(
 }
 
 @Composable
-private fun HomeStatCard(title: String, value: String, icon: ImageVector, modifier: Modifier) {
-    MsCard(modifier = modifier) {
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = Green, modifier = Modifier.size(22.dp))
-            Text(value, color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-            Text(title, color = Muted, style = MaterialTheme.typography.labelSmall)
-        }
-    }
+private fun HomeStatCard(title: String, value: String, modifier: Modifier) {
+    MsStatCard(label = title, value = value, modifier = modifier)
 }
 
 @Composable
