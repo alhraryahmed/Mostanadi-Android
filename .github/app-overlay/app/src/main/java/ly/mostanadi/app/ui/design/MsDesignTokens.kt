@@ -4,20 +4,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/**
- * رموز التصميم المعتمدة لمُستندي (مأخوذة من لوحة الألوان في دليل المشروع).
- * ملف إضافي بحت: لا يغيّر أي سلوك قائم، ولا يستبدل ألوان MainActivity.kt.
- */
+/** Design tokens for the Mostanadi visual identity. */
 object MsColors {
     val Primary = Color(0xFF2459A6)
     val PrimaryContainer = Color(0xFFEAF1FB)
+    val Title = Color(0xFF163A70)
     val TextPrimary = Color(0xFF151B26)
-    val TextSecondary = Color(0xFF697586)
+    val TextSecondary = Color(0xFF5F6B7C)
     val Background = Color(0xFFF5F7FA)
-    val Border = Color(0xFFE5EAF1)
+    val Border = Color(0xFFE8EDF5)
     val LogoGold = Color(0xFFC6A533)
     val Surface = Color(0xFFFFFFFF)
     val Error = Color(0xFFB3261E)
+    val CardShadow = Color(0x142459A6)
 }
 
 object MsSpacing {
@@ -30,8 +29,9 @@ object MsSpacing {
 }
 
 object MsDimens {
-    /** الحد الأدنى الموصى به لحجم اللمس (إمكانية الوصول). */
+    /** Minimum recommended touch target. */
     val MinTouch: Dp = 48.dp
-    val CardRadius: Dp = 16.dp
-    val CardElevation: Dp = 1.dp
+    val CardRadius: Dp = 22.dp
+    val CardElevation: Dp = 3.dp
+    val CardBorderWidth: Dp = 0.5.dp
 }
