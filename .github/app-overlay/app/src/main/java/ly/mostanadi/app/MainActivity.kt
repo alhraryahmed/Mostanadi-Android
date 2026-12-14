@@ -616,8 +616,23 @@ private fun MostanadiApp(store: SecureStore) {
                                 contentPadding = PaddingValues(top = 20.dp, bottom = 18.dp)
                             ) {
                                 item {
-                                    Text("إدارة الوثائق", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = Ink)
-                                    Text("المرفقات المرتبطة بملفات الأشخاص", color = Muted, modifier = Modifier.padding(top = 5.dp))
+                                    MsCard(modifier = Modifier.fillMaxWidth()) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text("إدارة الوثائق", style = MaterialTheme.typography.headlineSmall,
+                                                    fontWeight = FontWeight.Bold, color = MsColors.Title)
+                                                Box(Modifier.padding(top = 6.dp).width(40.dp).height(3.dp)
+                                                    .background(MsColors.LogoGold, RoundedCornerShape(4.dp)))
+                                                Text("مرفقات ملفات الأشخاص في مكان واحد", color = Muted,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    modifier = Modifier.padding(top = 7.dp))
+                                            }
+                                            Box(Modifier.size(54.dp).background(MsColors.PrimaryContainer, RoundedCornerShape(17.dp)),
+                                                contentAlignment = Alignment.Center) {
+                                                Icon(Icons.Default.Description, null, tint = MsColors.Primary, modifier = Modifier.size(30.dp))
+                                            }
+                                        }
+                                    }
                                 }
                                 item {
                                     OutlinedTextField(
@@ -790,12 +805,25 @@ private fun MostanadiApp(store: SecureStore) {
                         }
                         }
                     } else {
-                        Column(Modifier.weight(1f).padding(18.dp)) {
+                        Column(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 14.dp)) {
+                            MsCard(modifier = Modifier.fillMaxWidth()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(active!!.name, color = MsColors.Title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                        Box(Modifier.padding(top = 5.dp).width(38.dp).height(3.dp).background(MsColors.LogoGold, RoundedCornerShape(4.dp)))
+                                        Text("الملف الشخصي والبيانات المحفوظة", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 5.dp))
+                                    }
+                                    Box(Modifier.size(48.dp).background(MsColors.PrimaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Person, null, tint = MsColors.Primary, modifier = Modifier.size(26.dp))
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 IconButton(onClick = { active = null; search = "" }) { Icon(Icons.Default.ArrowBack, "رجوع", tint = Green) }
                                 Column(Modifier.weight(1f)) {
-                                    Text(active!!.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                    Text("الملف الشخصي", color = Muted)
+                                    Text("إجراءات الملف", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = MsColors.Title)
+                                    Text("إضافة بيان أو إرفاق مستند", color = Muted, style = MaterialTheme.typography.labelSmall)
                                 }
                                 FilledTonalButton(onClick = { addRecord = true }) {
                                     Icon(Icons.Default.Add, null); Text("بيان")
