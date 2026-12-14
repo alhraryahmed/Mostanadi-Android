@@ -569,11 +569,16 @@ private fun MostanadiApp(store: SecureStore) {
     }
 
     val colors = lightColorScheme(
-        primary = Green, onPrimary = Color.White, secondary = Green,
-        background = Page, surface = Color.White, onSurface = Ink,
-        onSurfaceVariant = Muted, outline = Border
+        primary = MsColors.Primary, onPrimary = Color.White,
+        secondary = MsColors.Primary, onSecondary = Color.White,
+        secondaryContainer = MsColors.PrimaryContainer,
+        onSecondaryContainer = MsColors.Title,
+        tertiary = MsColors.LogoGold,
+        background = MsColors.Background, surface = MsColors.Surface,
+        onSurface = MsColors.TextPrimary,
+        onSurfaceVariant = MsColors.TextSecondary, outline = MsColors.Border
     )
-    MaterialTheme(colorScheme = colors) {
+    MaterialTheme(colorScheme = colors, typography = MsTypography) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             Box(Modifier.fillMaxSize().background(Page)) {
                 Column(Modifier.fillMaxSize()) {
