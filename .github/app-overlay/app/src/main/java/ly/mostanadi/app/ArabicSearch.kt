@@ -9,6 +9,7 @@ internal object ArabicSearch {
         listOf("الرقم الوطني", "رقم وطني", "وطني", "الرقم الشخصي", "رقم الهوية الوطنية"),
         listOf("رقم الهاتف", "رقم التلفون", "رقم التليفون", "رقم الجوال", "رقم الموبايل", "الهاتف", "التلفون", "التليفون", "الجوال", "الموبايل", "تلفون", "تليفون", "موبايل"),
         listOf("جواز السفر", "رقم الجواز", "جواز", "الباسبور", "باسبور"),
+        listOf("الرقم الوظيفي", "رقم وظيفي", "الرقم الوظيفي", "رقم الموظف", "رقم العمل", "الوظيفي", "الوظيفية"),
         listOf("شهادة الميلاد", "شهادة الولادة", "تاريخ الميلاد", "مواليد", "ميلاد"),
         listOf("البطاقة الشخصية", "بطاقة شخصية", "الهوية", "اثبات شخصية", "إثبات شخصية"),
         listOf("رخصة القيادة", "رخصة سياقة", "رخصة", "سياقة"),
@@ -26,7 +27,7 @@ internal object ArabicSearch {
         "دور", "دورلي", "قولي", "قوللي", "هل", "ما", "ماذا", "كيف", "قداش",
         "وين", "علاش", "على", "في", "من", "الى", "عن", "ملف", "ملفه",
         "متاع", "تاع", "حق", "لو", "سمحت", "يا", "هو", "هي", "و", "مع",
-        "لي", "هذا", "هذه", "الشخص", "الشخص", "عنده", "عندها"
+        "لي", "هذا", "هذه", "الشخص", "الشخص", "عنده", "عندها", "رقم", "الرقم", "ارقام", "أرقام"
     )
 
     fun normalize(input: String): String {
@@ -85,18 +86,22 @@ internal object ArabicSearch {
         val l = normalize(label)
         val v = normalize(value)
         if (q.isBlank()) return 0
-        if (l == q) return 120
-        if (l.contains(q)) return 110
 
-        // A spoken request may ask for several fields at once, e.g. national ID AND phone.
-        // Match every requested intent group instead of stopping at the first one.
+        // Explicit document-field requests are strict: a generic word such as "رقم"
+        // must never pull in every other numeric field (phone, passport, employee ID, etc.).
         val requestedGroups = requestedGroups(question)
         if (requestedGroups.isNotEmpty()) {
             val labelHasIntent = requestedGroups.any { group -> group.any { normalize(it) in l } }
             if (labelHasIntent) return 100
             val extractedTextHasIntent = requestedGroups.any { group -> group.any { normalize(it) in v } }
             if (l.startsWith(normalize("النص المستخرج")) && value.length > 60 && extractedTextHasIntent) return 55
+            return 0
         }
+
+        // "رقم" by itself is too ambiguous to identify a field.
+        if (q == normalize("رقم") || q == normalize("الرقم")) return 0
+        if (l == q) return 120
+        if (l.contains(q)) return 110
 
         val tokens = q.split(" ").filter { it.length > 1 && it !in ignoredWords }
         if (tokens.isEmpty()) return 0
