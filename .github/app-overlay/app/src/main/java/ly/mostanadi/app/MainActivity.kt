@@ -627,12 +627,8 @@ private fun MostanadiApp(store: SecureStore) {
                                     }
                                 } else {
                                     items(visibleDocuments, key = { it.id }) { doc ->
-                                        Card(
-                                            shape = RoundedCornerShape(16.dp),
-                                            colors = CardDefaults.cardColors(containerColor = Color.White),
-                                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-                                        ) {
-                                            Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        MsCard(modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                                 Icon(Icons.Default.Description, null, tint = Green, modifier = Modifier.size(30.dp))
                                                 Spacer(Modifier.width(10.dp))
                                                 Column(Modifier.weight(1f)) {
@@ -889,8 +885,8 @@ private fun MostanadiApp(store: SecureStore) {
                             } else {
                                 LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     items(shown, key = { it.id }) { item ->
-                                        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
-                                            Row(Modifier.fillMaxWidth().padding(horizontal = 15.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        MsCard(modifier = Modifier.fillMaxWidth()) {
+                                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f)) {
                                                     Text(item.label, color = if (item.unreadable) MaterialTheme.colorScheme.error else Green, fontWeight = FontWeight.SemiBold)
                                                     Spacer(Modifier.height(5.dp))
@@ -1221,13 +1217,11 @@ private fun HomeDashboard(
             item { EmptyTile("لا توجد وثائق بعد", "أضف وثيقة من قسم إدارة الوثائق لتظهر هنا.") }
         } else {
             items(recentDocuments, key = { "home-document-${it.id}" }) { document ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().clickable(onClick = onDocuments),
-                    shape = RoundedCornerShape(15.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                MsCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = onDocuments
                 ) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(27.dp))
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
@@ -1246,13 +1240,11 @@ private fun HomeDashboard(
             item { EmptyTile("ابدأ بتنظيم ملفاتك", "انتقل إلى إدارة الأشخاص لإضافة أول ملف.") }
         } else {
             items(recentPeople, key = { "home-person-${it.id}" }) { person ->
-                Card(
-                    modifier = Modifier.fillMaxWidth().clickable { onOpenPerson(person) },
-                    shape = RoundedCornerShape(15.dp),
-                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+                MsCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpenPerson(person) }
                 ) {
-                    Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(42.dp).background(Color(0xFFEAF1FB), CircleShape), contentAlignment = Alignment.Center) {
                             Icon(Icons.Default.Person, null, tint = Color(0xFF235DA8))
                         }
