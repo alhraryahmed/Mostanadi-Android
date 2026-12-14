@@ -27,6 +27,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.draw.drawWithContent
@@ -330,6 +331,9 @@ private fun MostanadiApp(store: SecureStore) {
     var voiceResultIds by remember { mutableStateOf<Set<Long>?>(null) }
     var voiceStatus by remember { mutableStateOf("") }
     var showMicPermissionDialog by remember { mutableStateOf(false) }
+    var voiceListening by remember { mutableStateOf(false) }
+    var voiceLevel by remember { mutableFloatStateOf(0.08f) }
+    var voicePartialText by remember { mutableStateOf("") }
     var attachmentStatus by remember { mutableStateOf("") }
     var extractionPreview by remember { mutableStateOf<ExtractedPreview?>(null) }
     var pendingDeleteRecordId by remember { mutableStateOf<Long?>(null) }
@@ -476,12 +480,13 @@ private fun MostanadiApp(store: SecureStore) {
                 val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
                 activeSpeechRecognizer.value = recognizer
                 recognizer.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { voiceStatus = "استمع الآن… تحدث بوضوح." }
-                    override fun onBeginningOfSpeech() { voiceStatus = "جارٍ التقاط صوتك…" }
-                    override fun onRmsChanged(rmsdB: Float) {}
+                    override fun onReadyForSpeech(params: Bundle?) { voiceListening = true; voiceLevel = 0.08f; voicePartialText = ""; voiceStatus = "استمع الآن… تحدث بوضوح." }
+                    override fun onBeginningOfSpeech() { voiceListening = true; voiceStatus = "جارٍ التقاط صوتك…" }
+                    override fun onRmsChanged(rmsdB: Float) { voiceLevel = ((rmsdB + 2f) / 14f).coerceIn(0.08f, 1f) }
                     override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { voiceStatus = "جارٍ تحويل الكلام إلى نص…" }
+                    override fun onEndOfSpeech() { voiceListening = false; voiceStatus = "جارٍ تحويل الكلام إلى نص…" }
                     override fun onError(error: Int) {
+                        voiceListening = false
                         voiceStatus = when (error) {
                             SpeechRecognizer.ERROR_AUDIO -> "تعذر استخدام الميكروفون. أغلق التطبيقات التي تستخدمه ثم حاول مجدداً."
                             SpeechRecognizer.ERROR_CLIENT -> "توقفت خدمة الصوت قبل بدء التسجيل. أعد المحاولة."
@@ -496,12 +501,16 @@ private fun MostanadiApp(store: SecureStore) {
                         if (activeSpeechRecognizer.value === recognizer) activeSpeechRecognizer.value = null
                     }
                     override fun onResults(results: Bundle?) {
+                        voiceListening = false
+                        voicePartialText = ""
                         val alternatives = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                         applyVoiceResults(alternatives)
                         try { recognizer.destroy() } catch (_: Exception) {}
                         if (activeSpeechRecognizer.value === recognizer) activeSpeechRecognizer.value = null
                     }
-                    override fun onPartialResults(partialResults: Bundle?) {}
+                    override fun onPartialResults(partialResults: Bundle?) {
+                        voicePartialText = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
+                    }
                     override fun onEvent(eventType: Int, params: Bundle?) {}
                 })
                 val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -530,7 +539,8 @@ private fun MostanadiApp(store: SecureStore) {
             showMicPermissionDialog = false
             startVoiceRecognition()
         } else {
-            voiceStatus = "يلزم السماح باستخدام الميكروفون لتفعيل البحث الصوتي."
+            voiceListening = false
+            voiceStatus = "لم يتم منح إذن الميكروفون."
             showMicPermissionDialog = true
         }
     }
@@ -797,8 +807,39 @@ private fun MostanadiApp(store: SecureStore) {
                             if (attachmentStatus.isNotBlank()) {
                                 Text(attachmentStatus, color = Green, style = MaterialTheme.typography.bodySmall)
                             }
-                            if (voiceStatus.isNotBlank()) {
-                                Text(voiceStatus, color = Green, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp, bottom = 8.dp))
+                            if (voiceListening || voiceStatus.isNotBlank()) {
+                                Card(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp),
+                                    colors = CardDefaults.cardColors(containerColor = Color.White),
+                                    shape = RoundedCornerShape(14.dp)
+                                ) {
+                                    Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Canvas(Modifier.fillMaxWidth().height(42.dp)) {
+                                            val count = 30
+                                            val gap = 5.dp.toPx()
+                                            val barWidth = (size.width - gap * (count - 1)) / count
+                                            for (i in 0 until count) {
+                                                val wave = if (voiceListening) {
+                                                    (0.12f + voiceLevel * (0.35f + ((i * 7 % 11) / 14f)))
+                                                } else 0.12f
+                                                val barHeight = size.height * wave.coerceIn(0.10f, 0.85f)
+                                                val x = i * (barWidth + gap)
+                                                drawRoundRect(
+                                                    color = Green.copy(alpha = if (voiceListening) 0.55f + voiceLevel * 0.4f else 0.35f),
+                                                    topLeft = androidx.compose.ui.geometry.Offset(x, (size.height - barHeight) / 2f),
+                                                    size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
+                                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f)
+                                                )
+                                            }
+                                        }
+                                        Text(
+                                            voicePartialText.ifBlank { voiceStatus },
+                                            color = if (voiceListening) Green else Muted,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.padding(top = 6.dp)
+                                        )
+                                    }
+                                }
                             }
                             Spacer(Modifier.height(16.dp))
                             Text(
@@ -977,9 +1018,9 @@ private fun MostanadiApp(store: SecureStore) {
         )
         if (showMicPermissionDialog) AlertDialog(
             onDismissRequest = { showMicPermissionDialog = false },
-            title = { Text("إذن استخدام الميكروفون") },
+            title = { Text("السماح باستخدام الميكروفون") },
             text = {
-                Text("يحتاج مُستندي إلى إذن الميكروفون لتحويل كلامك إلى نص والبحث داخل الملف. اضغط «فتح الإعدادات»، ثم اختر الأذونات واسمح باستخدام الميكروفون.")
+                Text("لتفعيل البحث الصوتي، افتح أذونات تطبيق مُستندي واسمح باستخدام الميكروفون. بعد الرجوع إلى التطبيق اضغط على أيقونة الميكروفون مرة أخرى.")
             },
             confirmButton = {
                 TextButton(onClick = {
@@ -989,10 +1030,15 @@ private fun MostanadiApp(store: SecureStore) {
                         Uri.fromParts("package", context.packageName, null)
                     )
                     runCatching { context.startActivity(settingsIntent) }
-                }) { Text("فتح الإعدادات", color = Green) }
+                }) { Text("فتح إعدادات الأذونات", color = Green) }
             },
             dismissButton = {
-                TextButton(onClick = { showMicPermissionDialog = false }) { Text("لاحقاً") }
+                TextButton(onClick = {
+                    showMicPermissionDialog = false
+                    if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                        voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }
+                }) { Text("إعادة طلب الإذن", color = Green) }
             }
         )
         if (infoDialog != null) AlertDialog(
