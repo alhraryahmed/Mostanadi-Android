@@ -49,4 +49,23 @@ val MsArabicFontFamily = FontFamily(
     Font(R.font.ibm_plex_sans_arabic_bold, FontWeight.Bold),
 )
 
-val MsTypography = Typography(defaultFontFamily = MsArabicFontFamily)
+private val defaultTypography = Typography()
+
+/** Apply the bundled Arabic font to every Material 3 text style. */
+val MsTypography = Typography(
+    displayLarge = defaultTypography.displayLarge.copy(fontFamily = MsArabicFontFamily),
+    displayMedium = defaultTypography.displayMedium.copy(fontFamily = MsArabicFontFamily),
+    displaySmall = defaultTypography.displaySmall.copy(fontFamily = MsArabicFontFamily),
+    headlineLarge = defaultTypography.headlineLarge.copy(fontFamily = MsArabicFontFamily),
+    headlineMedium = defaultTypography.headlineMedium.copy(fontFamily = MsArabicFontFamily),
+    headlineSmall = defaultTypography.headlineSmall.copy(fontFamily = MsArabicFontFamily),
+    titleLarge = defaultTypography.titleLarge.copy(fontFamily = MsArabicFontFamily),
+    titleMedium = defaultTypography.titleMedium.copy(fontFamily = MsArabicFontFamily),
+    titleSmall = defaultTypography.titleSmall.copy(fontFamily = MsArabicFontFamily),
+    bodyLarge = defaultTypography.bodyLarge.copy(fontFamily = MsArabicFontFamily),
+    bodyMedium = defaultTypography.bodyMedium.copy(fontFamily = MsArabicFontFamily),
+    bodySmall = defaultTypography.bodySmall.copy(fontFamily = MsArabicFontFamily),
+    labelLarge = defaultTypography.labelLarge.copy(fontFamily = MsArabicFontFamily),
+    labelMedium = defaultTypography.labelMedium.copy(fontFamily = MsArabicFontFamily),
+    labelSmall = defaultTypography.labelSmall.copy(fontFamily = MsArabicFontFamily),
+)
