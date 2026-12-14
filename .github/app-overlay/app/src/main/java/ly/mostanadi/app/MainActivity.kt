@@ -329,6 +329,7 @@ private fun MostanadiApp(store: SecureStore) {
     var documentName by remember { mutableStateOf("") }
     var voiceResultIds by remember { mutableStateOf<Set<Long>?>(null) }
     var voiceStatus by remember { mutableStateOf("") }
+    var showMicPermissionDialog by remember { mutableStateOf(false) }
     var attachmentStatus by remember { mutableStateOf("") }
     var extractionPreview by remember { mutableStateOf<ExtractedPreview?>(null) }
     var pendingDeleteRecordId by remember { mutableStateOf<Long?>(null) }
@@ -525,8 +526,13 @@ private fun MostanadiApp(store: SecureStore) {
         }
     }
     val voicePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) startVoiceRecognition()
-        else voiceStatus = "يلزم السماح باستخدام الميكروفون لتفعيل البحث الصوتي."
+        if (granted) {
+            showMicPermissionDialog = false
+            startVoiceRecognition()
+        } else {
+            voiceStatus = "يلزم السماح باستخدام الميكروفون لتفعيل البحث الصوتي."
+            showMicPermissionDialog = true
+        }
     }
 
     val colors = lightColorScheme(
@@ -633,7 +639,8 @@ private fun MostanadiApp(store: SecureStore) {
                                     records = store.records(person.id)
                                     search = ""
                                     manageRecords = false
-                                }
+                                },
+                                modifier = Modifier.weight(1f)
                             )
                         } else {
                         val visiblePeople = people.filter { person ->
@@ -968,6 +975,26 @@ private fun MostanadiApp(store: SecureStore) {
             },
             confirmButton = { TextButton(onClick = { showSettings = false; biometricMessage = "" }) { Text("تم", color = Green) } }
         )
+        if (showMicPermissionDialog) AlertDialog(
+            onDismissRequest = { showMicPermissionDialog = false },
+            title = { Text("إذن استخدام الميكروفون") },
+            text = {
+                Text("يحتاج مُستندي إلى إذن الميكروفون لتحويل كلامك إلى نص والبحث داخل الملف. اضغط «فتح الإعدادات»، ثم اختر الأذونات واسمح باستخدام الميكروفون.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showMicPermissionDialog = false
+                    val settingsIntent = Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", context.packageName, null)
+                    )
+                    runCatching { context.startActivity(settingsIntent) }
+                }) { Text("فتح الإعدادات", color = Green) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showMicPermissionDialog = false }) { Text("لاحقاً") }
+            }
+        )
         if (infoDialog != null) AlertDialog(
             onDismissRequest = { infoDialog = null },
             title = { Text(infoDialog!!.first) },
@@ -1078,10 +1105,11 @@ private fun HomeDashboard(
     recentPeople: List<PersonRow>,
     recentDocuments: List<DocumentRow>,
     onDocuments: () -> Unit,
-    onOpenPerson: (PersonRow) -> Unit
+    onOpenPerson: (PersonRow) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
