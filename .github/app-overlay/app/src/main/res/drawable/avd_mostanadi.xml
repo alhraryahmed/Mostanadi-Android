@@ -1,0 +1,6 @@
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/ic_mostanadi_splash">
+    <target
+        android:name="meem_mark"
+        android:animation="@animator/meem_draw" />
+</animated-vector>

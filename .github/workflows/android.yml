@@ -4,13 +4,19 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+concurrency:
+  group: mostanadi-android-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -105,11 +111,56 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build debug APK
-        run: gradle --no-daemon assembleDebug
-      - name: Upload APK
+      - name: Run unit tests
+        run: gradle --no-daemon testDebugUnitTest
+      - name: Free disk space for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "Disk space before cleanup:"
+          df -h /
+          # Remove large preinstalled toolchains not used by this Android build.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL
+          sudo apt-get clean
+          echo "Disk space after cleanup:"
+          df -h /
+          AVAILABLE_KB="$(df -Pk / | awk 'NR==2 {print $4}')"
+          REQUIRED_KB=$((9 * 1024 * 1024))
+          if [ "$AVAILABLE_KB" -lt "$REQUIRED_KB" ]; then
+            echo "::error::Insufficient free disk space for Android emulator: $AVAILABLE_KB KB available; $REQUIRED_KB KB required"
+            exit 1
+          fi
+      - name: Enable KVM for Android emulator
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -e /dev/kvm ]; then
+            echo "::error::KVM device /dev/kvm is not available on this runner"
+            exit 1
+          fi
+          sudo chmod 666 /dev/kvm
+          ls -l /dev/kvm
+      - name: Run Android instrumentation tests
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          arch: x86_64
+          target: default
+          cores: 2
+          ram-size: 2048M
+          heap-size: 512M
+          emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot
+          disable-animations: true
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 600
+          script: gradle --no-daemon connectedDebugAndroidTest
+      - name: Build final APK
+        run: |
+          gradle --no-daemon assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/مستندي.apk
+      - name: Upload final APK
         uses: actions/upload-artifact@v4
         with:
-          name: Mostanadi-debug-APK
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: مستندي
+          path: app/build/outputs/apk/release/مستندي.apk
           if-no-files-found: error
