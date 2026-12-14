@@ -406,38 +406,48 @@ private fun MostanadiApp(store: SecureStore) {
     }
     val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null && active != null) {
-            val permissionGranted = runCatching {
-                context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }.isSuccess
-            if (!permissionGranted) {
-                attachmentStatus = "تعذر تثبيت صلاحية قراءة الملف. لم تتم إضافة المرفق حتى لا يصبح رابطاً غير صالح لاحقاً."
-                return@rememberLauncherForActivityResult
-            }
-            val ownerId = active!!.id
-            val displayName = context.contentResolver.query(uri, null, null, null, null)?.use { c ->
-                val i = c.getColumnIndex(OpenableColumns.DISPLAY_NAME); if (i >= 0 && c.moveToFirst()) c.getString(i) else null
-            } ?: "مرفق"
-            store.addRecord(ownerId, "مرفق: $displayName", uri.toString())
-            records = store.records(ownerId)
-            attachmentStatus = "جارٍ قراءة المستند محلياً: $displayName"
-            scope.launch {
-                val extraction = withContext(Dispatchers.IO) {
-                    runCatching { DocumentReader.extract(context, uri) }
+            try {
+                val ownerId = active!!.id
+                val permissionGranted = runCatching {
+                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }.isSuccess
+                if (!permissionGranted) {
+                    attachmentStatus = "تعذر الاحتفاظ بصلاحية قراءة هذا الملف. اختر الملف من تطبيق الملفات مرة أخرى."
+                    return@rememberLauncherForActivityResult
                 }
-                if (active?.id != ownerId) {
-                    attachmentStatus = "اكتملت معالجة المستند السابق. افتح ملف صاحبه لمراجعة النتيجة."
-                } else if (extraction.isFailure) {
-                    extractionPreview = null
-                    attachmentStatus = "حُفظ المرفق، لكن حدث خطأ أثناء استخراج النص. يمكنك فتح المستند والمحاولة مجدداً."
-                } else {
-                    val extracted = extraction.getOrThrow()
-                    if (extracted.isBlank()) {
-                        attachmentStatus = "حُفظ المرفق، لكن لم يُعثر على نص قابل للاستخراج. قد يكون ممسوحاً ضوئياً أو محمياً."
+                val displayName = runCatching {
+                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+                    }
+                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "مرفق"
+                context.contentResolver.openFileDescriptor(uri, "r")?.use { }
+                    ?: throw IllegalStateException("تعذر الوصول إلى الملف المختار")
+                store.addRecord(ownerId, "مرفق: $displayName", uri.toString())
+                records = store.records(ownerId)
+                attachmentStatus = "حُفظ المرفق. جارٍ استخراج النص محلياً…"
+                scope.launch {
+                    val extraction = withContext(Dispatchers.IO) {
+                        runCatching { DocumentReader.extract(context.applicationContext, uri) }
+                    }
+                    if (active?.id != ownerId) {
+                        attachmentStatus = "اكتملت معالجة المستند السابق. افتح ملف صاحبه لمراجعة النتيجة."
+                    } else if (extraction.isFailure) {
+                        extractionPreview = null
+                        attachmentStatus = "حُفظ المرفق، لكن تعذر استخراج النص. يمكنك فتح الملف دون فقدانه."
                     } else {
-                        extractionPreview = ExtractedPreview(ownerId, displayName, extracted)
-                        attachmentStatus = "اكتملت القراءة. راجع النص قبل الحفظ."
+                        val extracted = extraction.getOrThrow()
+                        if (extracted.isBlank()) {
+                            attachmentStatus = "حُفظ المرفق، لكن لم يُعثر على نص قابل للاستخراج. قد يكون ممسوحاً ضوئياً أو محمياً."
+                        } else {
+                            extractionPreview = ExtractedPreview(ownerId, displayName, extracted)
+                            attachmentStatus = "اكتملت القراءة. راجع النص قبل الحفظ."
+                        }
                     }
                 }
+            } catch (error: Exception) {
+                android.util.Log.e("MostanadiAttachment", "Attachment import failed", error)
+                attachmentStatus = "تعذر إضافة المرفق: ${error.localizedMessage ?: "خطأ غير معروف"}. لم يتم إغلاق التطبيق."
             }
         }
     }
@@ -518,7 +528,7 @@ private fun MostanadiApp(store: SecureStore) {
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
                     putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
                     putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false)
+                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 }
                 voiceStatus = "جارٍ تشغيل الميكروفون…"
                 recognizer.startListening(intent)
@@ -622,10 +632,24 @@ private fun MostanadiApp(store: SecureStore) {
                                                     editingDocumentId = doc.id
                                                 }) { Icon(Icons.Default.Edit, "إعادة تسمية الوثيقة", tint = Green) }
                                                 IconButton(onClick = {
-                                                    runCatching {
+                                                    try {
                                                         val type = context.contentResolver.getType(doc.uri) ?: "*/*"
-                                                        context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(doc.uri, type).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
-                                                    }.onFailure { attachmentStatus = "تعذر فتح الوثيقة. تحقق من توفر التطبيق المناسب." }
+                                                        context.contentResolver.openFileDescriptor(doc.uri, "r")?.use { }
+                                                            ?: throw IllegalStateException("لم يعد الملف متاحاً في موقعه الأصلي")
+                                                        val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                            setDataAndType(doc.uri, type)
+                                                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                            clipData = ClipData.newUri(context.contentResolver, "مرفق مُستندي", doc.uri)
+                                                        }
+                                                        if (viewIntent.resolveActivity(context.packageManager) == null) {
+                                                            attachmentStatus = "لا يوجد تطبيق مثبت يفتح هذا النوع من الملفات."
+                                                        } else {
+                                                            context.startActivity(viewIntent)
+                                                        }
+                                                    } catch (error: Exception) {
+                                                        android.util.Log.e("MostanadiAttachment", "Attachment open failed", error)
+                                                        attachmentStatus = "تعذر فتح المرفق. قد يكون الملف نُقل أو حُذف، أو لا يوجد تطبيق مناسب لفتحه."
+                                                    }
                                                 }) { Icon(Icons.Default.FolderOpen, "فتح الوثيقة", tint = Green) }
                                                 IconButton(onClick = { pendingDeleteRecordId = doc.id }) {
                                                     Icon(Icons.Default.Delete, "حذف مرجع الوثيقة", tint = Muted)
