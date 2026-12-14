@@ -436,6 +436,7 @@ private fun MostanadiApp(store: SecureStore) {
             }
         }
     }
+    // Keep recognition inside Android's SpeechRecognizer service instead of launching an external activity.
     val activeSpeechRecognizer = remember { mutableStateOf<SpeechRecognizer?>(null) }
     DisposableEffect(Unit) {
         onDispose {
