@@ -530,16 +530,6 @@ private fun MostanadiApp(store: SecureStore) {
             voiceStatus = "تعذر معالجة نتيجة الصوت. يمكنك استخدام البحث الكتابي."
         }
     }
-    activity.setMicrophonePermissionHandler { granted ->
-        if (granted) {
-            showMicPermissionDialog = false
-            startVoiceRecognition()
-        } else {
-            voiceListening = false
-            voiceStatus = "لم يتم منح إذن الميكروفون. افتح إعدادات الأذونات للسماح بالتسجيل."
-            showMicPermissionDialog = true
-        }
-    }
     val startVoiceRecognition = {
         try {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -566,6 +556,16 @@ private fun MostanadiApp(store: SecureStore) {
             voiceListening = false
             android.util.Log.e("MostanadiVoice", "Unable to launch system speech recognizer", error)
             voiceStatus = "تعذر فتح التسجيل الصوتي. يمكنك استخدام البحث الكتابي."
+        }
+    }
+    activity.setMicrophonePermissionHandler { granted ->
+        if (granted) {
+            showMicPermissionDialog = false
+            startVoiceRecognition()
+        } else {
+            voiceListening = false
+            voiceStatus = "لم يتم منح إذن الميكروفون. افتح إعدادات الأذونات للسماح بالتسجيل."
+            showMicPermissionDialog = true
         }
     }
 
