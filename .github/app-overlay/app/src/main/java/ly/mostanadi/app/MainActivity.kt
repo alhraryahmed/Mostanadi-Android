@@ -1070,7 +1070,7 @@ private fun MostanadiApp(store: SecureStore) {
                 TextButton(onClick = {
                     showMicPermissionDialog = false
                     if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-                        voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                        activity.requestMicrophonePermission()
                     }
                 }) { Text("إعادة طلب الإذن", color = Green) }
             }
