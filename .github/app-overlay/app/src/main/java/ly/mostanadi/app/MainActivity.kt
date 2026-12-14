@@ -987,7 +987,7 @@ private fun MostanadiApp(store: SecureStore) {
                     }
                     if (biometricMessage.isNotBlank()) Text(biometricMessage, color = if (biometricMessage.startsWith("تم")) Green else MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                     HorizontalDivider(color = Border)
-                    Text("إصدار التطبيق 1.0.3", color = Muted, style = MaterialTheme.typography.bodySmall)
+                    Text("إصدار التطبيق 1.0.4", color = Muted, style = MaterialTheme.typography.bodySmall)
                 }
             },
             confirmButton = { TextButton(onClick = { showSettings = false; biometricMessage = "" }) { Text("تم", color = Green) } }
