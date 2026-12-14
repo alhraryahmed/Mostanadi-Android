@@ -25,9 +25,18 @@ object DocumentReader {
             val isPdf = context.contentResolver.getType(uri).orEmpty().contains("pdf", true) ||
                 uri.toString().lowercase().endsWith(".pdf")
             val embeddedText = if (isPdf) extractPdfText(context, uri) else ""
-            // Always OCR PDFs as well: a PDF may contain a short or incomplete text layer
-            // while its scanned passport page still has the MRZ at the bottom.
-            val imageText = if (isPdf) ocrPdf(context, uri) else ocrImage(context, uri)
+            // Avoid an expensive second pass on text-rich PDFs when the important
+            // passport fields are already present. Scanned and partially searchable
+            // PDFs still go through page-by-page OCR.
+            val embeddedFields = if (embeddedText.isBlank()) emptyList() else fields(embeddedText)
+            val embeddedIsSufficient = embeddedText.length >= 250 &&
+                embeddedFields.size >= 4 &&
+                embeddedFields.any { it.label == "رقم الجواز" }
+            val imageText = when {
+                isPdf && !embeddedIsSufficient -> ocrPdf(context, uri)
+                !isPdf -> ocrImage(context, uri)
+                else -> ""
+            }
             listOf(embeddedText, imageText)
                 .map(String::trim)
                 .filter(String::isNotBlank)
