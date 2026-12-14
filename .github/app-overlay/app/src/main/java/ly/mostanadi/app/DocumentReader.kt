@@ -74,7 +74,7 @@ object DocumentReader {
 
     private fun enhanceForOcr(source: Bitmap): Bitmap {
         val maxDimension = maxOf(source.width, source.height)
-        val scale = minOf(2.0f, 2600f / maxDimension.coerceAtLeast(1))
+        val scale = minOf(1.35f, 1800f / maxDimension.coerceAtLeast(1))
         val scaled = if (scale > 1.05f) {
             Bitmap.createScaledBitmap(
                 source,
@@ -140,7 +140,7 @@ object DocumentReader {
         }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
         var sample = 1
-        while (bounds.outWidth / sample > 2400 || bounds.outHeight / sample > 2400) {
+        while (bounds.outWidth / sample > 1800 || bounds.outHeight / sample > 1800 || (bounds.outWidth.toLong() * bounds.outHeight.toLong()) / (sample.toLong() * sample.toLong()) > 3_200_000L) {
             sample *= 2
         }
         val options = BitmapFactory.Options().apply { inSampleSize = sample }
@@ -164,21 +164,25 @@ object DocumentReader {
         descriptor.use { fd ->
             PdfRenderer(fd).use { renderer ->
                 for (index in 0 until minOf(renderer.pageCount, 20)) {
-                    renderer.openPage(index).use { page ->
-                        val scale = minOf(2.4f, 2200f / page.width.coerceAtLeast(1))
-                        val bitmap = Bitmap.createBitmap(
-                            (page.width * scale).toInt().coerceAtLeast(1),
-                            (page.height * scale).toInt().coerceAtLeast(1),
-                            Bitmap.Config.ARGB_8888
-                        )
-                        try {
-                            bitmap.eraseColor(android.graphics.Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            ocrBitmap(context, bitmap).takeIf(String::isNotBlank)?.let {
-                                pages += "صفحة ${index + 1}\n$it"
+                    runCatching {
+                        renderer.openPage(index).use { page ->
+                            val maxDimensionScale = 1700f / maxOf(page.width, page.height).coerceAtLeast(1)
+                            val pixelBudgetScale = kotlin.math.sqrt(2_400_000f / (page.width.toFloat() * page.height.toFloat()).coerceAtLeast(1f))
+                            val scale = minOf(1.7f, maxDimensionScale, pixelBudgetScale).coerceAtLeast(0.25f)
+                            val bitmap = Bitmap.createBitmap(
+                                (page.width * scale).toInt().coerceAtLeast(1),
+                                (page.height * scale).toInt().coerceAtLeast(1),
+                                Bitmap.Config.ARGB_8888
+                            )
+                            try {
+                                bitmap.eraseColor(android.graphics.Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                ocrBitmap(context, bitmap).takeIf(String::isNotBlank)?.let {
+                                    pages += "صفحة ${index + 1}\n$it"
+                                }
+                            } finally {
+                                bitmap.recycle()
                             }
-                        } finally {
-                            bitmap.recycle()
                         }
                     }
                 }
