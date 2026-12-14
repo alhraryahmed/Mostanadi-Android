@@ -11,8 +11,8 @@ android {
         applicationId = "ly.mostanadi.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.5"
+        versionCode = 11
+        versionName = "1.0.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     compileOptions {
