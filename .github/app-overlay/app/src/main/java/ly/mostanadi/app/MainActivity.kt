@@ -21,8 +21,6 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
@@ -85,6 +83,53 @@ private data class ExtractedPreview(val personId: Long, val fileName: String, va
 private class VaultReadException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 class MainActivity : FragmentActivity() {
+    private var attachmentResult: ((Uri?) -> Unit)? = null
+    private var speechResult: ((Int, Intent?) -> Unit)? = null
+    private var microphonePermissionResult: ((Boolean) -> Unit)? = null
+
+    fun setAttachmentResultHandler(handler: (Uri?) -> Unit) { attachmentResult = handler }
+    fun setSpeechResultHandler(handler: (Int, Intent?) -> Unit) { speechResult = handler }
+    fun setMicrophonePermissionHandler(handler: (Boolean) -> Unit) { microphonePermissionResult = handler }
+
+    fun openAttachmentPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+            putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "image/*"))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, REQUEST_ATTACHMENT)
+    }
+
+    fun openSpeechRecognizer(intent: Intent) {
+        startActivityForResult(intent, REQUEST_SPEECH)
+    }
+
+    fun requestMicrophonePermission() {
+        requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), REQUEST_MICROPHONE)
+    }
+
+    @Deprecated("Legacy callback retained for compatibility with FragmentActivity request codes.")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQUEST_ATTACHMENT -> attachmentResult?.invoke(
+                if (resultCode == android.app.Activity.RESULT_OK) data?.data else null
+            )
+            REQUEST_SPEECH -> speechResult?.invoke(resultCode, data)
+        }
+    }
+
+    @Deprecated("Legacy callback retained for compatibility with FragmentActivity permissions.")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQUEST_MICROPHONE) {
+            microphonePermissionResult?.invoke(
+                grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
+            )
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         val splashStartedAt = android.os.SystemClock.uptimeMillis()
@@ -94,6 +139,12 @@ class MainActivity : FragmentActivity() {
         super.onCreate(savedInstanceState)
         val store = SecureStore(this)
         setContent { MostanadiApp(store) }
+    }
+
+    companion object {
+        private const val REQUEST_ATTACHMENT = 4101
+        private const val REQUEST_SPEECH = 4102
+        private const val REQUEST_MICROPHONE = 4103
     }
 }
 
@@ -402,7 +453,7 @@ private fun MostanadiApp(store: SecureStore) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
-    val attachmentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+    activity.setAttachmentResultHandler { uri ->
         if (uri != null && active != null) {
             try {
                 val ownerId = active!!.id
@@ -411,7 +462,7 @@ private fun MostanadiApp(store: SecureStore) {
                 }.isSuccess
                 if (!permissionGranted) {
                     attachmentStatus = "تعذر الاحتفاظ بصلاحية قراءة هذا الملف. اختر الملف من تطبيق الملفات مرة أخرى."
-                    return@rememberLauncherForActivityResult
+                    return@setAttachmentResultHandler
                 }
                 val displayName = runCatching {
                     context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
@@ -449,18 +500,15 @@ private fun MostanadiApp(store: SecureStore) {
             }
         }
     }
-    // Use Android's system recognition activity: this was the stable path on Xiaomi devices.
-    val voiceLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
+    activity.setSpeechResultHandler { resultCode, resultData ->
         voiceListening = false
         voiceLevel = 0.08f
         voicePartialText = ""
         try {
-            val alternatives = result.data
+            val alternatives = resultData
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 .orEmpty()
-            if (result.resultCode == android.app.Activity.RESULT_OK && alternatives.isNotEmpty()) {
+            if (resultCode == android.app.Activity.RESULT_OK && alternatives.isNotEmpty()) {
                 val spokenQuery = alternatives.first().trim()
                 search = spokenQuery
                 voicePartialText = spokenQuery
@@ -482,6 +530,16 @@ private fun MostanadiApp(store: SecureStore) {
             voiceStatus = "تعذر معالجة نتيجة الصوت. يمكنك استخدام البحث الكتابي."
         }
     }
+    activity.setMicrophonePermissionHandler { granted ->
+        if (granted) {
+            showMicPermissionDialog = false
+            startVoiceRecognition()
+        } else {
+            voiceListening = false
+            voiceStatus = "لم يتم منح إذن الميكروفون. افتح إعدادات الأذونات للسماح بالتسجيل."
+            showMicPermissionDialog = true
+        }
+    }
     val startVoiceRecognition = {
         try {
             val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
@@ -495,7 +553,7 @@ private fun MostanadiApp(store: SecureStore) {
             voicePartialText = ""
             voiceLevel = 0.08f
             voiceStatus = "جارٍ فتح خدمة التعرف على الكلام…"
-            voiceLauncher.launch(intent)
+            activity.openSpeechRecognizer(intent)
         } catch (error: SecurityException) {
             voiceListening = false
             voiceStatus = "يلزم السماح باستخدام الميكروفون. راجع أذونات تطبيق مُستندي."
@@ -508,18 +566,6 @@ private fun MostanadiApp(store: SecureStore) {
             voiceListening = false
             android.util.Log.e("MostanadiVoice", "Unable to launch system speech recognizer", error)
             voiceStatus = "تعذر فتح التسجيل الصوتي. يمكنك استخدام البحث الكتابي."
-        }
-    }
-    val voicePermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (granted) {
-            showMicPermissionDialog = false
-            startVoiceRecognition()
-        } else {
-            voiceListening = false
-            voiceStatus = "لم يتم منح إذن الميكروفون. افتح إعدادات الأذونات للسماح بالتسجيل."
-            showMicPermissionDialog = true
         }
     }
 
@@ -747,7 +793,7 @@ private fun MostanadiApp(store: SecureStore) {
                                 FilledTonalButton(onClick = { addRecord = true }) {
                                     Icon(Icons.Default.Add, null); Text("بيان")
                                 }
-                                IconButton(onClick = { attachmentLauncher.launch(arrayOf("application/pdf", "image/*")) }) {
+                                IconButton(onClick = { activity.openAttachmentPicker() }) {
                                     Icon(Icons.Default.Folder, contentDescription = "إرفاق مستند", tint = Green)
                                 }
                             }
@@ -781,7 +827,7 @@ private fun MostanadiApp(store: SecureStore) {
                                                 if (context.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                                                     startVoiceRecognition()
                                                 } else {
-                                                    voicePermissionLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                                                    activity.requestMicrophonePermission()
                                                 }
                                             } catch (error: Exception) {
                                                 voiceStatus = "تعذر طلب إذن الميكروفون. افتح إعدادات التطبيق واسمح باستخدام الميكروفون."
