@@ -461,7 +461,19 @@ private fun MostanadiApp(store: SecureStore) {
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 .orEmpty()
             if (result.resultCode == android.app.Activity.RESULT_OK && alternatives.isNotEmpty()) {
-                applyVoiceResults(alternatives)
+                val spokenQuery = alternatives.first().trim()
+                search = spokenQuery
+                voicePartialText = spokenQuery
+                val matchedIds = records
+                    .filter { row -> alternatives.any { phrase -> matchesVoiceRequest(phrase, row) } }
+                    .map { it.id }
+                    .toSet()
+                voiceResultIds = matchedIds
+                voiceStatus = if (matchedIds.isEmpty()) {
+                    "لم أعثر على بيانات تطابق طلبك. جرّب صياغة أخرى أو البحث الكتابي."
+                } else {
+                    "تم التعرف على طلبك والعثور على ${matchedIds.size} نتيجة."
+                }
             } else {
                 voiceStatus = "لم يتم التقاط كلام. حاول مرة أخرى أو استخدم البحث الكتابي."
             }
