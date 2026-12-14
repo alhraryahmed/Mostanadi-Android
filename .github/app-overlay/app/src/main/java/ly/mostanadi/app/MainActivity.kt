@@ -75,6 +75,7 @@ import android.util.Base64
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import ly.mostanadi.app.ui.design.*
 
 internal data class PersonRow(val id: Long, val name: String, val unreadable: Boolean = false)
 internal data class DataRow(val id: Long, val label: String, val value: String, val unreadable: Boolean = false)
@@ -347,12 +348,12 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
     }
 }
 
-private val Green = Color(0xFF2459A6)
-private val GreenSoft = Color(0xFFEAF1FB)
-private val Ink = Color(0xFF151B26)
-private val Muted = Color(0xFF697586)
-private val Page = Color(0xFFF5F7FA)
-private val Border = Color(0xFFE5EAF1)
+private val Green = MsColors.Primary
+private val GreenSoft = MsColors.PrimaryContainer
+private val Ink = MsColors.TextPrimary
+private val Muted = MsColors.TextSecondary
+private val Page = MsColors.Background
+private val Border = MsColors.Border
 
 @Composable
 private fun MostanadiApp(store: SecureStore) {
@@ -381,7 +382,6 @@ private fun MostanadiApp(store: SecureStore) {
     var voiceStatus by remember { mutableStateOf("") }
     var showMicPermissionDialog by remember { mutableStateOf(false) }
     var voiceListening by remember { mutableStateOf(false) }
-    var voiceLevel by remember { mutableFloatStateOf(0.08f) }
     var voicePartialText by remember { mutableStateOf("") }
     var attachmentStatus by remember { mutableStateOf("") }
     var extractionPreview by remember { mutableStateOf<ExtractedPreview?>(null) }
@@ -502,7 +502,6 @@ private fun MostanadiApp(store: SecureStore) {
     }
     activity.setSpeechResultHandler { resultCode, resultData ->
         voiceListening = false
-        voiceLevel = 0.08f
         voicePartialText = ""
         try {
             val alternatives = resultData
@@ -541,7 +540,6 @@ private fun MostanadiApp(store: SecureStore) {
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             }
             voicePartialText = ""
-            voiceLevel = 0.08f
             voiceStatus = "جارٍ فتح خدمة التعرف على الكلام…"
             activity.openSpeechRecognizer(intent)
         } catch (error: SecurityException) {
@@ -848,24 +846,14 @@ private fun MostanadiApp(store: SecureStore) {
                                     shape = RoundedCornerShape(14.dp)
                                 ) {
                                     Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Canvas(Modifier.fillMaxWidth().height(42.dp)) {
-                                            val count = 30
-                                            val gap = 5.dp.toPx()
-                                            val barWidth = (size.width - gap * (count - 1)) / count
-                                            for (i in 0 until count) {
-                                                val wave = if (voiceListening) {
-                                                    (0.12f + voiceLevel * (0.35f + ((i * 7 % 11) / 14f)))
-                                                } else 0.12f
-                                                val barHeight = size.height * wave.coerceIn(0.10f, 0.85f)
-                                                val x = i * (barWidth + gap)
-                                                drawRoundRect(
-                                                    color = Green.copy(alpha = if (voiceListening) 0.55f + voiceLevel * 0.4f else 0.35f),
-                                                    topLeft = androidx.compose.ui.geometry.Offset(x, (size.height - barHeight) / 2f),
-                                                    size = androidx.compose.ui.geometry.Size(barWidth, barHeight),
-                                                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(barWidth / 2f)
-                                                )
-                                            }
-                                        }
+                                        MsVoiceWaveform(
+                                            isListening = voiceListening,
+                                            description = if (voiceListening) "جارٍ الاستماع" else voiceStatus,
+                                            modifier = Modifier.height(42.dp),
+                                            barCount = 19,
+                                            maxBarHeight = 34.dp,
+                                            barWidth = 4.dp
+                                        )
                                         Text(
                                             voicePartialText.ifBlank { voiceStatus },
                                             color = if (voiceListening) Green else Muted,
@@ -1252,7 +1240,7 @@ private fun HomeDashboard(
             }
         }
         item {
-            Text("الأشخاص مؤخراً", color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+            MsSectionHeader("الأشخاص مؤخراً")
         }
         if (recentPeople.isEmpty()) {
             item { EmptyTile("ابدأ بتنظيم ملفاتك", "انتقل إلى إدارة الأشخاص لإضافة أول ملف.") }
@@ -1283,15 +1271,9 @@ private fun HomeDashboard(
 
 @Composable
 private fun HomeStatCard(title: String, value: String, icon: ImageVector, modifier: Modifier) {
-    Card(
-        modifier,
-        shape = RoundedCornerShape(17.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
-    ) {
-        Column(Modifier.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    MsCard(modifier = modifier) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, tint = Green, modifier = Modifier.size(22.dp))
-            Spacer(Modifier.height(7.dp))
             Text(value, color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
             Text(title, color = Muted, style = MaterialTheme.typography.labelSmall)
         }
@@ -1343,12 +1325,8 @@ private fun SummaryTile(title: String, value: String, modifier: Modifier) {
 @Composable
 private fun PersonTile(person: PersonRow, onOpen: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     var confirmDelete by remember { mutableStateOf(false) }
-    Card(
-        shape = RoundedCornerShape(17.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
-    ) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    MsCard(modifier = Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(46.dp).background(GreenSoft, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Default.Person, null, tint = Green)
             }
@@ -1388,12 +1366,14 @@ private fun DrawerOption(label: String, selected: Boolean = false, onClick: () -
 
 @Composable
 private fun EmptyTile(title: String, subtitle: String) {
-    Column(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(17.dp)).padding(22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(Icons.Default.FolderOpen, null, tint = Green, modifier = Modifier.size(32.dp))
-        Spacer(Modifier.height(9.dp))
-        Text(title, fontWeight = FontWeight.SemiBold, color = Ink)
-        Text(subtitle, color = Muted, style = MaterialTheme.typography.bodySmall)
-    }
+    MsEmptyState(
+        title = title,
+        message = subtitle,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MsColors.Surface, RoundedCornerShape(MsDimens.CardRadius)),
+        icon = Icons.Default.FolderOpen
+    )
 }
 
 
