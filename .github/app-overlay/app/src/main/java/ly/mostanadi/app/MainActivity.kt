@@ -388,7 +388,7 @@ private fun MostanadiApp(store: SecureStore) {
     var pendingDeleteRecordId by remember { mutableStateOf<Long?>(null) }
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val activity = context as FragmentActivity
+    val activity = context as MainActivity
     val settingsPrefs = remember { context.getSharedPreferences("mostanadi_settings", Context.MODE_PRIVATE) }
     val initiallyBiometricEnabled = remember { settingsPrefs.getBoolean("biometric_enabled", false) }
     var biometricEnabled by remember { mutableStateOf(initiallyBiometricEnabled) }
