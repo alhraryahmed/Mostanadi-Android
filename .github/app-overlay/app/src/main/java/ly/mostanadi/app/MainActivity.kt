@@ -8,8 +8,6 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
-import android.speech.RecognitionListener
-import android.speech.SpeechRecognizer
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
@@ -451,106 +449,64 @@ private fun MostanadiApp(store: SecureStore) {
             }
         }
     }
-    // Keep recognition inside Android's SpeechRecognizer service instead of launching an external activity.
-    val activeSpeechRecognizer = remember { mutableStateOf<SpeechRecognizer?>(null) }
-    DisposableEffect(Unit) {
-        onDispose {
-            activeSpeechRecognizer.value?.destroy()
-            activeSpeechRecognizer.value = null
-        }
-    }
-    fun applyVoiceResults(alternatives: List<String>) {
-        val spoken = ArabicSearch.bestVoiceQuery(alternatives).orEmpty()
-        if (spoken.isBlank()) {
-            voiceStatus = "لم أفهم الكلام. حاول التحدث بوضوح أو استخدم البحث الكتابي."
-            return
-        }
-        val otherPerson = people.firstOrNull { p -> active?.id != p.id && normalizeArabic(spoken).contains(normalizeArabic(p.name)) }
-        if (otherPerson != null) {
-            voiceResultIds = emptySet()
-            voiceStatus = "الطلب يخص ${otherPerson.name}. افتح ملفه أولاً حتى لا تختلط البيانات."
-        } else {
-            val found = records.filter { matchesVoiceRequest(spoken, it) }
-            manageRecords = false
-            voiceResultIds = found.map { it.id }.toSet()
-            voiceStatus = if (found.isEmpty()) "لم أعثر على معلومة مطابقة في ملف ${active?.name}. جرّب صياغة السؤال بطريقة أخرى." else "تم البحث في ملف ${active?.name}، وعثرت على ${found.size} نتيجة."
-            search = spoken
+    // Use Android's system recognition activity: this was the stable path on Xiaomi devices.
+    val voiceLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        voiceListening = false
+        voiceLevel = 0.08f
+        voicePartialText = ""
+        try {
+            val alternatives = result.data
+                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                .orEmpty()
+            if (result.resultCode == android.app.Activity.RESULT_OK && alternatives.isNotEmpty()) {
+                applyVoiceResults(alternatives)
+            } else {
+                voiceStatus = "لم يتم التقاط كلام. حاول مرة أخرى أو استخدم البحث الكتابي."
+            }
+        } catch (error: Exception) {
+            android.util.Log.e("MostanadiVoice", "Speech result processing failed", error)
+            voiceStatus = "تعذر معالجة نتيجة الصوت. يمكنك استخدام البحث الكتابي."
         }
     }
     val startVoiceRecognition = {
         try {
-            activeSpeechRecognizer.value?.let { old ->
-                try { old.cancel() } catch (_: Exception) {}
-                try { old.destroy() } catch (_: Exception) {}
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+                putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر البيانات المطلوبة")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             }
-            activeSpeechRecognizer.value = null
-            if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-                voiceStatus = "خدمة التعرف على الكلام غير متاحة على الهاتف. حدّث تطبيق Google وخدمات التعرف على الكلام، ثم حاول مجدداً."
-            } else {
-                val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
-                activeSpeechRecognizer.value = recognizer
-                recognizer.setRecognitionListener(object : RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) { voiceListening = true; voiceLevel = 0.08f; voicePartialText = ""; voiceStatus = "استمع الآن… تحدث بوضوح." }
-                    override fun onBeginningOfSpeech() { voiceListening = true; voiceStatus = "جارٍ التقاط صوتك…" }
-                    override fun onRmsChanged(rmsdB: Float) { voiceLevel = ((rmsdB + 2f) / 14f).coerceIn(0.08f, 1f) }
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() { voiceListening = false; voiceStatus = "جارٍ تحويل الكلام إلى نص…" }
-                    override fun onError(error: Int) {
-                        voiceListening = false
-                        voiceStatus = when (error) {
-                            SpeechRecognizer.ERROR_AUDIO -> "تعذر استخدام الميكروفون. أغلق التطبيقات التي تستخدمه ثم حاول مجدداً."
-                            SpeechRecognizer.ERROR_CLIENT -> "توقفت خدمة الصوت قبل بدء التسجيل. أعد المحاولة."
-                            SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "إذن الميكروفون غير ممنوح. اسمح به من إعدادات التطبيق."
-                            SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "تعذر الاتصال بخدمة التعرف على الكلام. تحقق من الإنترنت."
-                            SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم نلتقط كلاماً واضحاً. اضغط الميكروفون وتحدث مباشرة."
-                            SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "خدمة الصوت مشغولة. انتظر قليلاً ثم حاول."
-                            SpeechRecognizer.ERROR_SERVER -> "خدمة التعرف على الكلام لا تستجيب حالياً. حاول لاحقاً."
-                            else -> "تعذر إكمال البحث الصوتي (رمز الخطأ: $error)."
-                        }
-                        try { recognizer.destroy() } catch (_: Exception) {}
-                        if (activeSpeechRecognizer.value === recognizer) activeSpeechRecognizer.value = null
-                    }
-                    override fun onResults(results: Bundle?) {
-                        voiceListening = false
-                        voicePartialText = ""
-                        val alternatives = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
-                        applyVoiceResults(alternatives)
-                        try { recognizer.destroy() } catch (_: Exception) {}
-                        if (activeSpeechRecognizer.value === recognizer) activeSpeechRecognizer.value = null
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        voicePartialText = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull().orEmpty()
-                    }
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-                val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
-                    putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
-                    putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                    putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                }
-                voiceStatus = "جارٍ تشغيل الميكروفون…"
-                recognizer.startListening(intent)
-            }
+            voicePartialText = ""
+            voiceLevel = 0.08f
+            voiceStatus = "جارٍ فتح خدمة التعرف على الكلام…"
+            voiceLauncher.launch(intent)
         } catch (error: SecurityException) {
-            voiceStatus = "تم منع الوصول إلى الميكروفون. اسمح بإذن الميكروفون من إعدادات التطبيق."
-            activeSpeechRecognizer.value?.destroy()
-            activeSpeechRecognizer.value = null
+            voiceListening = false
+            voiceStatus = "يلزم السماح باستخدام الميكروفون. راجع أذونات تطبيق مُستندي."
+            showMicPermissionDialog = true
+            android.util.Log.e("MostanadiVoice", "Microphone permission denied", error)
+        } catch (error: android.content.ActivityNotFoundException) {
+            voiceListening = false
+            voiceStatus = "لا توجد خدمة للتعرف على الكلام. فعّل خدمة Google للكتابة بالصوت أو استخدم البحث الكتابي."
         } catch (error: Exception) {
-            android.util.Log.e("MostanadiVoice", "SpeechRecognizer startup failed", error)
-            voiceStatus = "تعذر بدء البحث الصوتي (${error.javaClass.simpleName}). تحقق من إذن الميكروفون وخدمة التعرف على الكلام."
-            activeSpeechRecognizer.value?.let { try { it.destroy() } catch (_: Exception) {} }
-            activeSpeechRecognizer.value = null
+            voiceListening = false
+            android.util.Log.e("MostanadiVoice", "Unable to launch system speech recognizer", error)
+            voiceStatus = "تعذر فتح التسجيل الصوتي. يمكنك استخدام البحث الكتابي."
         }
     }
-    val voicePermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val voicePermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
         if (granted) {
             showMicPermissionDialog = false
             startVoiceRecognition()
         } else {
             voiceListening = false
-            voiceStatus = "لم يتم منح إذن الميكروفون."
+            voiceStatus = "لم يتم منح إذن الميكروفون. افتح إعدادات الأذونات للسماح بالتسجيل."
             showMicPermissionDialog = true
         }
     }
