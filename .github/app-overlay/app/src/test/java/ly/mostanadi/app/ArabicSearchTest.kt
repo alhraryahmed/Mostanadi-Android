@@ -66,6 +66,30 @@ class ArabicSearchTest {
     }
 
     @Test
+    fun specificNumberRequestDoesNotReturnOtherNumberFields() {
+        val question = "ابعتلي رقم التليفون ورقم الجواز"
+        assertTrue(ArabicSearch.matches(question, "رقم الهاتف", "0912345678"))
+        assertTrue(ArabicSearch.matches(question, "رقم جواز السفر", "P1234567"))
+        assertFalse(ArabicSearch.matches(question, "الرقم الوظيفي", "45821"))
+        assertFalse(ArabicSearch.matches(question, "الرقم الوطني", "123456789012"))
+    }
+
+    @Test
+    fun genericNumberWordDoesNotMatchEveryNumericField() {
+        assertFalse(ArabicSearch.matches("رقم", "رقم الهاتف", "0912345678"))
+        assertFalse(ArabicSearch.matches("الرقم", "الرقم الوطني", "123456789012"))
+        assertFalse(ArabicSearch.matches("رقم", "رقم جواز السفر", "P1234567"))
+    }
+
+    @Test
+    fun employeeNumberRequestMatchesOnlyEmployeeNumber() {
+        val question = "شن الرقم الوظيفي؟"
+        assertTrue(ArabicSearch.matches(question, "الرقم الوظيفي", "45821"))
+        assertFalse(ArabicSearch.matches(question, "رقم الهاتف", "0912345678"))
+        assertFalse(ArabicSearch.matches(question, "الرقم الوطني", "123456789012"))
+    }
+
+    @Test
     fun doesNotMatchUnrelatedField() {
         assertFalse(ArabicSearch.matches("شن رقم التلفون؟", "تاريخ الميلاد", "1990/01/01"))
     }
