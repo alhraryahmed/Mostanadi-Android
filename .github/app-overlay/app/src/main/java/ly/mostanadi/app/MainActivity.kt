@@ -33,6 +33,7 @@ import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -583,18 +584,23 @@ private fun MostanadiApp(store: SecureStore) {
             Box(Modifier.fillMaxSize().background(Page)) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.fillMaxWidth().statusBarsPadding().padding(top = 7.dp).background(Color.White).padding(horizontal = 16.dp, vertical = 11.dp),
+                        Modifier.fillMaxWidth().statusBarsPadding().background(Color.White).padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        TextButton(onClick = { showMenu = !showMenu }) { Text("☰", color = Green, style = MaterialTheme.typography.titleLarge) }
-                        Column(Modifier.weight(1f).padding(horizontal = 8.dp)) {
-                            Text("مُستندي", color = Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                        IconButton(onClick = { showMenu = !showMenu }, modifier = Modifier.size(48.dp).background(MsColors.Background, CircleShape)) {
+                            Text("☰", color = MsColors.Primary, style = MaterialTheme.typography.titleLarge)
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text("مُستندي", color = MsColors.Title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                            Box(Modifier.padding(top = 3.dp).width(42.dp).height(3.dp).background(MsColors.LogoGold, RoundedCornerShape(4.dp)))
                             Text("إدارة وثائقك بكل سهولة", color = Muted, style = MaterialTheme.typography.labelSmall)
                         }
-                        TextButton(onClick = {
-                            if (active == null) people.firstOrNull()?.let { active = it; records = store.records(it.id) }
-                            search = ""; voiceResultIds = null
-                        }) { Text("⌕", color = Green, style = MaterialTheme.typography.headlineSmall) }
+                        Spacer(Modifier.width(14.dp))
+                        IconButton(onClick = { if (active == null) { section = "people"; peopleSearch = "" } else { search = ""; voiceResultIds = null } },
+                            modifier = Modifier.size(48.dp).background(MsColors.Background, CircleShape)) {
+                            Icon(Icons.Default.Search, "بحث", tint = MsColors.Primary)
+                        }
                     }
                     if (active == null) {
                         if (section == "documents") {
@@ -678,6 +684,7 @@ private fun MostanadiApp(store: SecureStore) {
                                 recentPeople = people.take(3),
                                 recentDocuments = store.documents().take(3),
                                 onDocuments = { section = "documents" },
+                                onAddPerson = { personName = ""; editingPersonId = null; addPerson = true },
                                 onOpenPerson = { person ->
                                     active = person
                                     records = store.records(person.id)
@@ -924,29 +931,28 @@ private fun MostanadiApp(store: SecureStore) {
                             }
                         }
                     }
-                    NavigationBar(
-                        modifier = Modifier.fillMaxWidth(),
-                        containerColor = Color.White,
-                        tonalElevation = 0.dp
-                    ) {
-                        NavigationBarItem(
-                            selected = active == null && section == "home",
-                            onClick = { active = null; section = "home"; showMenu = false },
-                            icon = { Icon(Icons.Default.Home, contentDescription = null) },
-                            label = { Text("الرئيسية") }
-                        )
-                        NavigationBarItem(
-                            selected = active == null && section == "people",
-                            onClick = { active = null; section = "people"; showMenu = false },
-                            icon = { Icon(Icons.Default.Person, contentDescription = null) },
-                            label = { Text("إدارة الأشخاص") }
-                        )
-                        NavigationBarItem(
-                            selected = active == null && section == "documents",
-                            onClick = { active = null; section = "documents"; showMenu = false },
-                            icon = { Icon(Icons.Default.Description, contentDescription = null) },
-                            label = { Text("إدارة الوثائق") }
-                        )
+                    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
+                        Row(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(26.dp))
+                            .border(1.dp, MsColors.Border, RoundedCornerShape(26.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
+                            horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                            val navItems = listOf(Triple("home", "الرئيسية", Icons.Default.Home),
+                                Triple("people", "إدارة الأشخاص", Icons.Default.Person),
+                                Triple("documents", "إدارة الوثائق", Icons.Default.Description))
+                            navItems.forEach { item ->
+                                val selected = active == null && section == item.first
+                                Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
+                                    .background(if (selected) MsColors.PrimaryContainer else Color.Transparent)
+                                    .clickable { active = null; section = item.first; showMenu = false }
+                                    .padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                    Icon(item.third, item.second, tint = if (selected) MsColors.Title else MsColors.TextSecondary,
+                                        modifier = Modifier.size(23.dp))
+                                    Text(item.second, color = if (selected) MsColors.Title else MsColors.TextSecondary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+                                }
+                            }
+                        }
                     }
                 }
                 if (showMenu) {
@@ -1175,6 +1181,7 @@ private fun HomeDashboard(
     recentPeople: List<PersonRow>,
     recentDocuments: List<DocumentRow>,
     onDocuments: () -> Unit,
+    onAddPerson: () -> Unit,
     onOpenPerson: (PersonRow) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -1206,10 +1213,18 @@ private fun HomeDashboard(
             }
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 HomeStatCard("الوثائق", documentCount.toString(), Modifier.weight(1f))
                 HomeStatCard("الأشخاص", peopleCount.toString(), Modifier.weight(1f))
                 HomeStatCard("البيانات", recordCount.toString(), Modifier.weight(1f))
+            }
+        }
+        item {
+            Button(onClick = onAddPerson, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
+                shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = MsColors.Primary)) {
+                Icon(Icons.Default.Add, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("إضافة شخص جديد", fontWeight = FontWeight.SemiBold)
             }
         }
         item {
@@ -1263,6 +1278,11 @@ private fun HomeDashboard(
                     }
                 }
             }
+        }
+        item {
+            Text("Powered by Ahmed Alhrary", modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                color = MsColors.TextSecondary, style = MaterialTheme.typography.labelSmall,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
     }
 }
