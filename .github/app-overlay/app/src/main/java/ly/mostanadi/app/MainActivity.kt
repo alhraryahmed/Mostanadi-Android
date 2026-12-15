@@ -758,33 +758,33 @@ private fun MostanadiApp(store: SecureStore) {
                                     Modifier.fillMaxWidth()
                                         .background(Color.White, RoundedCornerShape(22.dp))
                                         .border(1.dp, Border, RoundedCornerShape(22.dp))
-                                        .padding(18.dp)
+                                        .padding(horizontal = 10.dp, vertical = 9.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Box(
-                                            Modifier.size(52.dp).background(GreenSoft, RoundedCornerShape(17.dp)),
+                                            Modifier.size(38.dp).background(GreenSoft, RoundedCornerShape(17.dp)),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Default.Groups, null, tint = Green, modifier = Modifier.size(28.dp))
+                                            Icon(Icons.Default.Groups, null, tint = Green, modifier = Modifier.size(21.dp))
                                         }
-                                        Spacer(Modifier.width(13.dp))
+                                        Spacer(Modifier.width(8.dp))
                                         Column(Modifier.weight(1f)) {
-                                            Text("دليل الأشخاص", color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                                            Text("إدارة مستقلة لكل ملف وبياناته", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                            Text("دليل الأشخاص", color = Ink, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                                            Text("إدارة مستقلة لكل ملف وبياناته", color = Muted, style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
-                                    Spacer(Modifier.height(16.dp))
+                                    Spacer(Modifier.height(8.dp))
                                     Row(
-                                        Modifier.fillMaxWidth().background(Page, RoundedCornerShape(14.dp)).padding(13.dp),
+                                        Modifier.fillMaxWidth().background(Page, RoundedCornerShape(12.dp)).padding(horizontal = 9.dp, vertical = 7.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Column {
                                             Text("إجمالي الملفات", color = Muted, style = MaterialTheme.typography.labelSmall)
-                                            Text(people.size.toString(), color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                            Text(people.size.toString(), color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                         }
                                         Column(horizontalAlignment = Alignment.End) {
                                             Text("البيانات المسجلة", color = Muted, style = MaterialTheme.typography.labelSmall)
-                                            Text(store.recordCount().toString(), color = Ink, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+                                            Text(store.recordCount().toString(), color = Ink, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                                         }
                                     }
                                 }
@@ -842,15 +842,15 @@ private fun MostanadiApp(store: SecureStore) {
                         }
                     } else {
                         Column(Modifier.weight(1f).padding(horizontal = 18.dp, vertical = 14.dp)) {
-                            MsCard(modifier = Modifier.fillMaxWidth()) {
+                            MsCard(modifier = Modifier.fillMaxWidth(), contentPadding = 9.dp) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
-                                        Text(active!!.name, color = MsColors.Title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                                        Box(Modifier.padding(top = 5.dp).width(38.dp).height(3.dp).background(MsColors.LogoGold, RoundedCornerShape(4.dp)))
-                                        Text("الملف الشخصي والبيانات المحفوظة", color = Muted, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 5.dp))
+                                        Text(active!!.name, color = MsColors.Title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                                        Box(Modifier.padding(top = 3.dp).width(32.dp).height(2.dp).background(MsColors.LogoGold, RoundedCornerShape(4.dp)))
+                                        Text("الملف الشخصي والبيانات المحفوظة", color = Muted, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 3.dp))
                                     }
-                                    Box(Modifier.size(48.dp).background(MsColors.PrimaryContainer, CircleShape), contentAlignment = Alignment.Center) {
-                                        Icon(Icons.Default.Person, null, tint = MsColors.Primary, modifier = Modifier.size(26.dp))
+                                    Box(Modifier.size(38.dp).background(MsColors.PrimaryContainer, CircleShape), contentAlignment = Alignment.Center) {
+                                        Icon(Icons.Default.Person, null, tint = MsColors.Primary, modifier = Modifier.size(21.dp))
                                     }
                                 }
                             }
@@ -1298,20 +1298,20 @@ private fun HomeDashboard(
                 modifier = Modifier.fillMaxWidth()
                     .background(Color(0xFFEAF3FF), RoundedCornerShape(22.dp))
                     .border(1.dp, Color(0xFFD7E7FA), RoundedCornerShape(22.dp))
-                    .padding(18.dp),
+                    .padding(horizontal = 11.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text("مرحباً بك في", color = Ink, style = MaterialTheme.typography.titleMedium)
-                    Text("مُستندي", color = Color(0xFF123B72), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(7.dp))
-                    Text("إدارة وثائقك وملفاتك بكل سهولة وأمان.", color = Color(0xFF425875), style = MaterialTheme.typography.bodySmall)
+                    Text("مرحباً بك في", color = Ink, style = MaterialTheme.typography.labelLarge)
+                    Text("مُستندي", color = Color(0xFF123B72), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(3.dp))
+                    Text("إدارة وثائقك وملفاتك بكل سهولة وأمان.", color = Color(0xFF425875), style = MaterialTheme.typography.labelSmall)
                 }
                 Box(
-                    Modifier.size(86.dp).background(Color(0xFFD6E8FF), RoundedCornerShape(20.dp)),
+                    Modifier.size(54.dp).background(Color(0xFFD6E8FF), RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(54.dp))
+                    Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(34.dp))
                 }
             }
         }
@@ -1328,6 +1328,31 @@ private fun HomeDashboard(
                 Icon(Icons.Default.Add, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
                 Text("إضافة شخص جديد", fontWeight = FontWeight.SemiBold)
+            }
+        }
+        item {
+            MsSectionHeader("الأشخاص مؤخراً")
+        }
+        if (recentPeople.isEmpty()) {
+            item { EmptyTile("ابدأ بتنظيم ملفاتك", "انتقل إلى إدارة الأشخاص لإضافة أول ملف.") }
+        } else {
+            items(recentPeople, key = { "home-person-${it.id}" }) { person ->
+                MsCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpenPerson(person) }
+                ) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(42.dp).background(Color(0xFFEAF1FB), CircleShape), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Person, null, tint = Color(0xFF235DA8))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(person.name, color = Ink, fontWeight = FontWeight.SemiBold)
+                            Text("فتح الملف الشخصي", color = Muted, style = MaterialTheme.typography.bodySmall)
+                        }
+                        Icon(Icons.Default.ArrowBack, null, tint = Green)
+                    }
+                }
             }
         }
         item {
@@ -1353,31 +1378,6 @@ private fun HomeDashboard(
                             Text(document.personName, color = Muted, style = MaterialTheme.typography.bodySmall)
                         }
                         Icon(Icons.Default.ArrowBack, null, tint = Muted)
-                    }
-                }
-            }
-        }
-        item {
-            MsSectionHeader("الأشخاص مؤخراً")
-        }
-        if (recentPeople.isEmpty()) {
-            item { EmptyTile("ابدأ بتنظيم ملفاتك", "انتقل إلى إدارة الأشخاص لإضافة أول ملف.") }
-        } else {
-            items(recentPeople, key = { "home-person-${it.id}" }) { person ->
-                MsCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onOpenPerson(person) }
-                ) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).background(Color(0xFFEAF1FB), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Person, null, tint = Color(0xFF235DA8))
-                        }
-                        Spacer(Modifier.width(12.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(person.name, color = Ink, fontWeight = FontWeight.SemiBold)
-                            Text("فتح الملف الشخصي", color = Muted, style = MaterialTheme.typography.bodySmall)
-                        }
-                        Icon(Icons.Default.ArrowBack, null, tint = Green)
                     }
                 }
             }
