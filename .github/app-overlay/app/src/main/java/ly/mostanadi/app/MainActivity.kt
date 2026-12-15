@@ -968,19 +968,21 @@ private fun MostanadiApp(store: SecureStore) {
                                                     Text(item.label, color = if (item.unreadable) MaterialTheme.colorScheme.error else Green, fontWeight = FontWeight.SemiBold)
                                                     Spacer(Modifier.height(5.dp))
                                                     Text(item.value, color = Ink)
-                                    if (item.needsReview) Text("يحتاج مراجعة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
-                                                }
-                                                if (item.sourceDocumentId != null) {
-                                                    TextButton(onClick = {
-                                                        val sourceUri = store.documentUri(item.sourceDocumentId)
-                                                        if (sourceUri != null) runCatching {
-                                                            val mime = context.contentResolver.getType(sourceUri) ?: "*/*"
-                                                            context.startActivity(Intent(Intent.ACTION_VIEW).apply {
-                                                                setDataAndType(sourceUri, mime)
-                                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                            })
-                                                        }.onFailure { attachmentStatus = "تعذر فتح المستند المصدر." }
-                                                    }) { Text("المستند المصدر", color = Green, style = MaterialTheme.typography.labelSmall) }
+                                                    if (item.needsReview) Text("يحتاج مراجعة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                                    if (item.sourceDocumentId != null) {
+                                                        TextButton(onClick = {
+                                                            val sourceUri = store.documentUri(item.sourceDocumentId)
+                                                            if (sourceUri != null) runCatching {
+                                                                val mime = context.contentResolver.getType(sourceUri) ?: "*/*"
+                                                                context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                                                    setDataAndType(sourceUri, mime)
+                                                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                                })
+                                                            }.onFailure { attachmentStatus = "تعذر فتح المستند المصدر." }
+                                                        }, contentPadding = PaddingValues(0.dp)) {
+                                                            Text("فتح المستند المصدر", color = Green, style = MaterialTheme.typography.labelSmall)
+                                                        }
+                                                    }
                                                 }
                                                 if (!item.unreadable) {
                                                     TextButton(onClick = {
@@ -1331,7 +1333,7 @@ private fun HomeDashboard(
             }
         }
         item {
-            MsSectionHeader("الأشخاص مؤخراً")
+            MsSectionHeader("أحدث الأشخاص")
         }
         if (recentPeople.isEmpty()) {
             item { EmptyTile("ابدأ بتنظيم ملفاتك", "انتقل إلى إدارة الأشخاص لإضافة أول ملف.") }
