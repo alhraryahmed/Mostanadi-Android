@@ -227,6 +227,16 @@ object DocumentReader {
         return null
     }
 
+    fun documentType(text: String): String {
+        val normalized = text.lowercase()
+        return when {
+            normalized.contains("birth certificate") || normalized.contains("شهادة الميلاد") || normalized.contains("شهادة ولادة") -> "شهادة ميلاد"
+            normalized.contains("passport") || normalized.contains("جواز السفر") || normalized.contains("رقم الجواز") || normalized.contains("p<") -> "جواز سفر"
+            normalized.contains("national id") || normalized.contains("الرقم الوطني") || normalized.contains("بطاقة شخصية") || normalized.contains("هوية") -> "هوية"
+            else -> "مستند عام"
+        }
+    }
+
     fun fields(text: String): List<ExtractedField> {
         val source = latinDigits(text)
         val output = mutableListOf<ExtractedField>()
@@ -281,6 +291,22 @@ object DocumentReader {
         capture(
             "الرقم الوطني",
             Regex("(?i)(?:national\\s*(?:id|number)|الرقم\\s*الوطني|رقم\\s*وطني)\\s*[:：-]\\s*([0-9]{8,14})")
+        )
+        capture(
+            "مكان الإصدار",
+            Regex("(?i)(?:place\\s*of\\s*issue|issuing\\s*place|مكان\\s*الإصدار|مكان\\s*الاصدار)\\s*[:：-]\\s*([^\\n]{2,50})")
+        )
+        capture(
+            "مكان الميلاد",
+            Regex("(?i)(?:place\\s*of\\s*birth|birthplace|مكان\\s*الميلاد)\\s*[:：-]\\s*([^\\n]{2,50})")
+        )
+        capture(
+            "اسم الأب",
+            Regex("(?i)(?:father(?:'s)?\\s*name|اسم\\s*الأب|اسم\\s*الاب)\\s*[:：-]\\s*([^\\n]{2,60})")
+        )
+        capture(
+            "اسم الأم",
+            Regex("(?i)(?:mother(?:'s)?\\s*name|اسم\\s*الأم)\\s*[:：-]\\s*([^\\n]{2,60})")
         )
         return output
     }
