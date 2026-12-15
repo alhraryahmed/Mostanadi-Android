@@ -336,16 +336,20 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
         val cleanLabel = label.trim()
         val cleanValue = value.trim()
         if (cleanLabel.isBlank() || cleanValue.isBlank()) return false
-        val duplicate = readableDatabase.rawQuery("SELECT label,value FROM records WHERE person_id=?", arrayOf(personId.toString())).use { c ->
-            var found = false
-            while (c.moveToNext() && !found) {
-                val existingLabel = runCatching { VaultCipher.open(c.getString(0)) }.getOrNull()
-                val existingValue = runCatching { VaultCipher.open(c.getString(1)) }.getOrNull()
-                found = existingLabel == cleanLabel && existingValue == cleanValue
+        val duplicateId = readableDatabase.rawQuery("SELECT id,label,value FROM records WHERE person_id=?", arrayOf(personId.toString())).use { c ->
+            var foundId: Long? = null
+            while (c.moveToNext() && foundId == null) {
+                val existingLabel = runCatching { VaultCipher.open(c.getString(1)) }.getOrNull()
+                val existingValue = runCatching { VaultCipher.open(c.getString(2)) }.getOrNull()
+                if (existingLabel == cleanLabel && existingValue == cleanValue) foundId = c.getLong(0)
             }
-            found
+            foundId
         }
-        if (duplicate) return false
+        if (duplicateId != null) {
+            writableDatabase.update("records", ContentValues().apply { put("source_document_id", sourceDocumentId) },
+                "id=? AND source_document_id IS NULL", arrayOf(duplicateId.toString()))
+            return false
+        }
         writableDatabase.insertOrThrow("records", null, ContentValues().apply {
             put("person_id", personId); put("label", VaultCipher.seal(cleanLabel)); put("value", VaultCipher.seal(cleanValue))
             put("source_document_id", sourceDocumentId); put("needs_review", 0)
@@ -378,6 +382,8 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
                 if (label.startsWith("مرفق:")) runCatching { Uri.parse(VaultCipher.open(c.getString(1))) }.getOrNull() else null
             } else null
         }
+        writableDatabase.update("records", ContentValues().apply { putNull("source_document_id") },
+            "source_document_id=?", arrayOf(id.toString()))
         writableDatabase.delete("records", "id=?", arrayOf(id.toString()))
         if (attachment != null) releaseUnusedAttachmentPermissions(setOf(attachment))
     }
