@@ -79,9 +79,9 @@ import kotlinx.coroutines.withContext
 import ly.mostanadi.app.ui.design.*
 
 internal data class PersonRow(val id: Long, val name: String, val unreadable: Boolean = false)
-internal data class DataRow(val id: Long, val label: String, val value: String, val unreadable: Boolean = false)
+internal data class DataRow(val id: Long, val label: String, val value: String, val unreadable: Boolean = false, val sourceDocumentId: Long? = null, val needsReview: Boolean = false)
 internal data class DocumentRow(val id: Long, val personId: Long, val personName: String, val label: String, val uri: Uri)
-private data class ExtractedPreview(val personId: Long, val fileName: String, val text: String)
+private data class ExtractedPreview(val personId: Long, val fileName: String, val documentRecordId: Long, val documentType: String, val fields: List<ExtractedField>)
 private class VaultReadException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
 
 class MainActivity : FragmentActivity() {
@@ -202,7 +202,7 @@ internal object VaultCipher {
     }
 }
 
-internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "mostanadi_secure.db", null, 1) {
+internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "mostanadi_secure.db", null, 2) {
     private val appContext = context.applicationContext
 
     override fun onConfigure(db: SQLiteDatabase) {
@@ -214,10 +214,13 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
         // Create the vault key only for a genuinely new database. Never replace a missing key.
         VaultCipher.ensureKey()
         db.execSQL("CREATE TABLE people(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL)")
-        db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL, label TEXT NOT NULL, value TEXT NOT NULL, FOREIGN KEY(person_id) REFERENCES people(id) ON DELETE CASCADE)")
+        db.execSQL("CREATE TABLE records(id INTEGER PRIMARY KEY AUTOINCREMENT, person_id INTEGER NOT NULL, label TEXT NOT NULL, value TEXT NOT NULL, source_document_id INTEGER, needs_review INTEGER NOT NULL DEFAULT 0, FOREIGN KEY(person_id) REFERENCES people(id) ON DELETE CASCADE)")
     }
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-        // No schema changes are required for the current version.
+        if (oldVersion < 2) {
+            db.execSQL("ALTER TABLE records ADD COLUMN source_document_id INTEGER")
+            db.execSQL("ALTER TABLE records ADD COLUMN needs_review INTEGER NOT NULL DEFAULT 0")
+        }
     }
     fun people(): List<PersonRow> {
         val out = mutableListOf<PersonRow>()
@@ -243,8 +246,15 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
             put("name", VaultCipher.seal(name.trim()))
         }, "id=?", arrayOf(id.toString()))
     }
-    fun recordCount(): Int = readableDatabase.rawQuery("SELECT COUNT(*) FROM records", null).use { c ->
-        if (c.moveToFirst()) c.getInt(0) else 0
+    fun recordCount(): Int {
+        var count = 0
+        readableDatabase.rawQuery("SELECT label FROM records", null).use { c ->
+            while (c.moveToNext()) {
+                val label = runCatching { VaultCipher.open(c.getString(0)) }.getOrNull().orEmpty()
+                if (!label.startsWith("مرفق:")) count++
+            }
+        }
+        return count
     }
     fun documents(): List<DocumentRow> {
         val out = mutableListOf<DocumentRow>()
@@ -303,25 +313,49 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
 
     fun records(personId: Long): List<DataRow> {
         val out = mutableListOf<DataRow>()
-        readableDatabase.rawQuery("SELECT id,label,value FROM records WHERE person_id=? ORDER BY id DESC", arrayOf(personId.toString())).use { c ->
+        readableDatabase.rawQuery("SELECT id,label,value,source_document_id,needs_review FROM records WHERE person_id=? ORDER BY id DESC", arrayOf(personId.toString())).use { c ->
             while (c.moveToNext()) {
                 val id = c.getLong(0)
                 val label = runCatching { VaultCipher.open(c.getString(1)) }
                 val value = runCatching { VaultCipher.open(c.getString(2)) }
                 out += if (label.isSuccess && value.isSuccess) {
-                    DataRow(id, label.getOrThrow(), value.getOrThrow())
+                    DataRow(id, label.getOrThrow(), value.getOrThrow(), sourceDocumentId = if (c.isNull(3)) null else c.getLong(3), needsReview = c.getInt(4) != 0)
                 } else {
-                    DataRow(id, "تعذر فك تشفير هذا السجل", "البيانات الأصلية لم تُحذف.", true)
+                    DataRow(id, "تعذر فك تشفير هذا السجل", "البيانات الأصلية لم تُحذف.", true, if (c.isNull(3)) null else c.getLong(3), c.getInt(4) != 0)
                 }
             }
         }
         return out
     }
-    fun addRecord(personId: Long, label: String, value: String) {
+    fun addRecord(personId: Long, label: String, value: String): Long =
         writableDatabase.insertOrThrow("records", null, ContentValues().apply {
             put("person_id", personId); put("label", VaultCipher.seal(label.trim())); put("value", VaultCipher.seal(value.trim()))
         })
+
+    fun addExtractedRecord(personId: Long, label: String, value: String, sourceDocumentId: Long): Boolean {
+        val cleanLabel = label.trim()
+        val cleanValue = value.trim()
+        if (cleanLabel.isBlank() || cleanValue.isBlank()) return false
+        val duplicate = readableDatabase.rawQuery("SELECT label,value FROM records WHERE person_id=?", arrayOf(personId.toString())).use { c ->
+            var found = false
+            while (c.moveToNext() && !found) {
+                val existingLabel = runCatching { VaultCipher.open(c.getString(0)) }.getOrNull()
+                val existingValue = runCatching { VaultCipher.open(c.getString(1)) }.getOrNull()
+                found = existingLabel == cleanLabel && existingValue == cleanValue
+            }
+            found
+        }
+        if (duplicate) return false
+        writableDatabase.insertOrThrow("records", null, ContentValues().apply {
+            put("person_id", personId); put("label", VaultCipher.seal(cleanLabel)); put("value", VaultCipher.seal(cleanValue))
+            put("source_document_id", sourceDocumentId); put("needs_review", 0)
+        })
+        return true
     }
+
+    fun documentUri(documentRecordId: Long): Uri? = readableDatabase.rawQuery(
+        "SELECT value FROM records WHERE id=?", arrayOf(documentRecordId.toString())
+    ).use { c -> if (c.moveToFirst()) runCatching { Uri.parse(VaultCipher.open(c.getString(0))) }.getOrNull() else null }
     fun updateRecord(id: Long, label: String, value: String) {
         writableDatabase.update("records", ContentValues().apply {
             put("label", VaultCipher.seal(label.trim()))
@@ -473,7 +507,7 @@ private fun MostanadiApp(store: SecureStore) {
                 }.getOrNull()?.takeIf { it.isNotBlank() } ?: "مرفق"
                 context.contentResolver.openFileDescriptor(uri, "r")?.use { }
                     ?: throw IllegalStateException("تعذر الوصول إلى الملف المختار")
-                store.addRecord(ownerId, "مرفق: $displayName", uri.toString())
+                val sourceDocumentId = store.addRecord(ownerId, "مرفق: $displayName", uri.toString())
                 records = store.records(ownerId)
                 attachmentStatus = "حُفظ المرفق. جارٍ استخراج النص محلياً…"
                 scope.launch {
@@ -490,8 +524,10 @@ private fun MostanadiApp(store: SecureStore) {
                         if (extracted.isBlank()) {
                             attachmentStatus = "حُفظ المرفق، لكن لم يُعثر على نص قابل للاستخراج. قد يكون ممسوحاً ضوئياً أو محمياً."
                         } else {
-                            extractionPreview = ExtractedPreview(ownerId, displayName, extracted)
-                            attachmentStatus = "اكتملت القراءة. راجع النص قبل الحفظ."
+                            val extractedFields = DocumentReader.fields(extracted)
+                            extractionPreview = ExtractedPreview(ownerId, displayName, sourceDocumentId, DocumentReader.documentType(extracted), extractedFields)
+                            attachmentStatus = if (extractedFields.isEmpty()) "تمت قراءة الملف، لكن لم نتعرف على حقول مفيدة. لم يُحفظ النص الخام كبيان."
+                                else "تم التعرف على ${extractedFields.size} حقلاً. راجعها قبل إضافتها إلى بيانات الملف."
                         }
                     }
                 }
@@ -932,6 +968,19 @@ private fun MostanadiApp(store: SecureStore) {
                                                     Text(item.label, color = if (item.unreadable) MaterialTheme.colorScheme.error else Green, fontWeight = FontWeight.SemiBold)
                                                     Spacer(Modifier.height(5.dp))
                                                     Text(item.value, color = Ink)
+                                    if (item.needsReview) Text("يحتاج مراجعة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                if (item.sourceDocumentId != null) {
+                                                    TextButton(onClick = {
+                                                        val sourceUri = store.documentUri(item.sourceDocumentId)
+                                                        if (sourceUri != null) runCatching {
+                                                            val mime = context.contentResolver.getType(sourceUri) ?: "*/*"
+                                                            context.startActivity(Intent(Intent.ACTION_VIEW).apply {
+                                                                setDataAndType(sourceUri, mime)
+                                                                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                                            })
+                                                        }.onFailure { attachmentStatus = "تعذر فتح المستند المصدر." }
+                                                    }) { Text("المستند المصدر", color = Green, style = MaterialTheme.typography.labelSmall) }
                                                 }
                                                 if (!item.unreadable) {
                                                     TextButton(onClick = {
@@ -1181,23 +1230,49 @@ private fun MostanadiApp(store: SecureStore) {
     }
     if (extractionPreview != null && active?.id == extractionPreview!!.personId) {
         val preview = extractionPreview!!
-        val fileName = preview.fileName
-        val extractedText = preview.text
-        AlertDialog(onDismissRequest = { extractionPreview = null }, title = { Text("مراجعة النص المستخرج") },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(fileName, color = Green, fontWeight = FontWeight.SemiBold)
-                Text("استخرجت ${extractedText.length} حرفاً. راجع النص؛ قد تحتاج الأرقام والتواريخ إلى تصحيح.")
-                Text(extractedText.take(5000), modifier = Modifier.heightIn(max = 280.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), style = MaterialTheme.typography.bodySmall)
-                if (extractedText.length > 5000) Text("المعاينة مختصرة فقط؛ سيُحفظ النص الكامل.", color = Muted)
-            } },
-            confirmButton = { TextButton(onClick = {
-                val ownerId = preview.personId
-                store.addRecord(ownerId, "النص المستخرج: $fileName", extractedText)
-                DocumentReader.fields(extractedText).forEach { f -> store.addRecord(ownerId, f.label, f.value) }
-                records = store.records(ownerId); extractionPreview = null
-                attachmentStatus = "تم حفظ النص والحقول التي أمكن التعرف عليها."
-            }) { Text("حفظ البيانات", color = Green) } },
-            dismissButton = { TextButton(onClick = { extractionPreview = null }) { Text("إلغاء") } })
+        val reviewedFields = remember(preview) { preview.fields.toMutableStateList() }
+        AlertDialog(
+            onDismissRequest = { extractionPreview = null },
+            title = { Text("مراجعة البيانات المستخرجة") },
+            text = {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(preview.fileName, color = Green, fontWeight = FontWeight.SemiBold)
+                    Text("نوع المستند المتوقع: ${preview.documentType}")
+                    if (reviewedFields.isEmpty()) {
+                        Text("لم يتم التعرف على حقول يمكن حفظها. لم يُحفظ النص الخام كبيان.")
+                    } else {
+                        Text("راجع أسماء الحقول وقيمها، ثم احفظها. ستُربط كل قيمة بالمستند المصدر.")
+                        reviewedFields.forEachIndexed { index, field ->
+                            Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                OutlinedTextField(value = field.label,
+                                    onValueChange = { reviewedFields[index] = reviewedFields[index].copy(label = it) },
+                                    label = { Text("اسم الحقل") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                                OutlinedTextField(value = field.value,
+                                    onValueChange = { reviewedFields[index] = reviewedFields[index].copy(value = it) },
+                                    label = { Text("القيمة") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = reviewedFields.any { it.label.isNotBlank() && it.value.isNotBlank() }, onClick = {
+                    var saved = 0
+                    var duplicates = 0
+                    reviewedFields.forEach { field ->
+                        if (field.label.isNotBlank() && field.value.isNotBlank()) {
+                            if (store.addExtractedRecord(preview.personId, field.label, field.value, preview.documentRecordId)) saved++ else duplicates++
+                        }
+                    }
+                    records = store.records(preview.personId)
+                    people = store.people()
+                    extractionPreview = null
+                    attachmentStatus = "أُضيف $saved بياناً مرتبطاً بالمستند، وتم تجاوز $duplicates بيان مكرر."
+                }) { Text("حفظ البيانات", color = Green) }
+            },
+            dismissButton = { TextButton(onClick = { extractionPreview = null }) { Text("إلغاء") } }
+        )
     }
 }
 
