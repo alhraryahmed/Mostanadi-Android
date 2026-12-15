@@ -242,7 +242,9 @@ object DocumentReader {
         val output = mutableListOf<ExtractedField>()
 
         fun add(label: String, value: String?) {
-            val clean = value?.trim()?.trim(':', '-', ' ', '<')?.replace(Regex("\\s+"), " ")
+            val clean = value?.trim()?.trim(':', '-', ' ', '<')
+                ?.replace(Regex("\\s+"), " ")
+                ?.replace(Regex("\\s*([,،-])\\s*"), "$1")
             if (!clean.isNullOrBlank() && clean.length in 2..80 &&
                 output.none { it.label == label }) {
                 output += ExtractedField(label, clean)
@@ -308,11 +310,16 @@ object DocumentReader {
             "اسم الأم",
             Regex("(?i)(?:mother(?:'s)?\\s*name|اسم\\s*الأم)\\s*[:：-]\\s*([^\\n]{2,60})")
         )
-        return when (documentType(source)) {
-            "جواز سفر" -> output.filter { it.label in setOf("رقم الجواز", "الاسم", "تاريخ الإصدار", "تاريخ الانتهاء", "مكان الإصدار", "تاريخ الميلاد") }
-            "شهادة ميلاد" -> output.filter { it.label in setOf("الاسم", "الرقم الوطني", "تاريخ الميلاد", "مكان الميلاد", "اسم الأب", "اسم الأم") }
-            "هوية" -> output.filter { it.label in setOf("الاسم", "الرقم الوطني", "تاريخ الميلاد", "العنوان") }
-            else -> output.filter { it.label in setOf("الاسم", "الرقم الوطني", "رقم الجواز", "رقم الهاتف", "العنوان", "تاريخ الميلاد", "تاريخ الإصدار", "تاريخ الانتهاء", "مكان الإصدار", "مكان الميلاد", "اسم الأب", "اسم الأم") }
+        // Keep universally useful identity/contact fields even when the document
+        // is classified as a passport or birth certificate. Classification narrows
+        // document-specific fields; it must not discard a clearly labelled national ID.
+        val common = setOf("الاسم", "الرقم الوطني", "رقم الهاتف", "العنوان")
+        val documentSpecific = when (documentType(source)) {
+            "جواز سفر" -> setOf("رقم الجواز", "تاريخ الإصدار", "تاريخ الانتهاء", "مكان الإصدار", "تاريخ الميلاد")
+            "شهادة ميلاد" -> setOf("تاريخ الميلاد", "مكان الميلاد", "اسم الأب", "اسم الأم")
+            "هوية" -> setOf("تاريخ الميلاد")
+            else -> setOf("رقم الجواز", "تاريخ الميلاد", "تاريخ الإصدار", "تاريخ الانتهاء", "مكان الإصدار", "مكان الميلاد", "اسم الأب", "اسم الأم")
         }
+        return output.filter { it.label in common || it.label in documentSpecific }
     }
 }
