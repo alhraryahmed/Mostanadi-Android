@@ -918,31 +918,17 @@ private fun MostanadiApp(store: SecureStore) {
                             if (attachmentStatus.isNotBlank()) {
                                 Text(attachmentStatus, color = Green, style = MaterialTheme.typography.bodySmall)
                             }
+                            // Keep voice feedback compact: the former waveform panel consumed
+                            // valuable vertical space and pushed search results out of view.
                             if (voiceListening || voiceStatus.isNotBlank()) {
-                                Card(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 8.dp),
-                                    colors = CardDefaults.cardColors(containerColor = Color.White),
-                                    shape = RoundedCornerShape(14.dp)
-                                ) {
-                                    Column(Modifier.fillMaxWidth().padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                                        MsVoiceWaveform(
-                                            isListening = voiceListening,
-                                            description = if (voiceListening) "جارٍ الاستماع" else voiceStatus,
-                                            modifier = Modifier.height(42.dp),
-                                            barCount = 19,
-                                            maxBarHeight = 34.dp,
-                                            barWidth = 4.dp
-                                        )
-                                        Text(
-                                            voicePartialText.ifBlank { voiceStatus },
-                                            color = if (voiceListening) Green else Muted,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            modifier = Modifier.padding(top = 6.dp)
-                                        )
-                                    }
-                                }
+                                Text(
+                                    voicePartialText.ifBlank { if (voiceListening) "جارٍ الاستماع إلى سؤالك…" else voiceStatus },
+                                    color = if (voiceListening) Green else Muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 2.dp)
+                                )
                             }
-                            Spacer(Modifier.height(16.dp))
+                            Spacer(Modifier.height(8.dp))
                             Text(
                                 when {
                                     manageRecords && search.isBlank() -> "كل البيانات المحفوظة"
@@ -966,14 +952,18 @@ private fun MostanadiApp(store: SecureStore) {
                                     if (search.isBlank()) "أضف بياناً جديداً باستخدام زر «بيان» أعلى الملف." else "جرّب صياغة أخرى أو تحقق من الحقول المحفوظة."
                                 )
                             } else {
-                                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                LazyColumn(
+                                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                                    contentPadding = PaddingValues(bottom = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
                                     items(shown, key = { it.id }) { item ->
-                                        MsCard(modifier = Modifier.fillMaxWidth()) {
+                                        MsCard(modifier = Modifier.fillMaxWidth(), contentPadding = 20.dp) {
                                             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                                                 Column(Modifier.weight(1f)) {
-                                                    Text(item.label, color = if (item.unreadable) MaterialTheme.colorScheme.error else Green, fontWeight = FontWeight.SemiBold)
-                                                    Spacer(Modifier.height(5.dp))
-                                                    Text(item.value, color = Ink)
+                                                    Text(item.label, color = if (item.unreadable) MaterialTheme.colorScheme.error else Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                                                    Spacer(Modifier.height(8.dp))
+                                                    Text(item.value, color = Ink, style = MaterialTheme.typography.bodyLarge)
                                                     if (item.needsReview) Text("يحتاج مراجعة", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall)
                                                     if (item.sourceDocumentId != null) {
                                                         TextButton(onClick = {
