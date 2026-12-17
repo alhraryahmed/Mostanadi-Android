@@ -42,6 +42,7 @@ fun MsVoiceWaveform(
     maxBarHeight: Dp = 32.dp,
     barWidth: Dp = 4.dp,
     color: Color = MsColors.Primary,
+    level: Float = 0.5f,
 ) {
     val transition = rememberInfiniteTransition(label = "ms-voice-waveform")
     val fractions = List(barCount) { index ->
@@ -57,7 +58,7 @@ fun MsVoiceWaveform(
             ),
             label = "ms-bar-$index",
         )
-        if (isListening) animated else 0.25f
+        if (isListening) (0.12f + animated * (0.25f + level.coerceIn(0f, 1f) * 0.63f)) else 0.25f
     }
 
     Row(
