@@ -89,11 +89,13 @@ private class VaultReadException(message: String, cause: Throwable? = null) : Il
 class MainActivity : FragmentActivity() {
     private var attachmentResult: ((Uri?) -> Unit)? = null
     private var speechResult: ((Int, Intent?) -> Unit)? = null
+    private var speechLevelHandler: ((Float) -> Unit)? = null
     private var microphonePermissionResult: ((Boolean) -> Unit)? = null
     private var speechRecognizer: SpeechRecognizer? = null
 
     fun setAttachmentResultHandler(handler: (Uri?) -> Unit) { attachmentResult = handler }
     fun setSpeechResultHandler(handler: (Int, Intent?) -> Unit) { speechResult = handler }
+    fun setSpeechLevelHandler(handler: (Float) -> Unit) { speechLevelHandler = handler }
     fun setMicrophonePermissionHandler(handler: (Boolean) -> Unit) { microphonePermissionResult = handler }
 
     fun openAttachmentPicker() {
@@ -125,12 +127,16 @@ class MainActivity : FragmentActivity() {
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    // Convert recognition-service input level to a stable 0..1 UI signal.
+                    speechLevelHandler?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f))
+                }
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onEndOfSpeech() {}
+                override fun onEndOfSpeech() { speechLevelHandler?.invoke(0f) }
                 override fun onEvent(eventType: Int, params: Bundle?) {}
                 override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onResults(results: Bundle?) {
+                    speechLevelHandler?.invoke(0f)
                     val phrases = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     speechResult?.invoke(
                         if (phrases.isNullOrEmpty()) android.app.Activity.RESULT_CANCELED else android.app.Activity.RESULT_OK,
@@ -138,6 +144,7 @@ class MainActivity : FragmentActivity() {
                     )
                 }
                 override fun onError(error: Int) {
+                    speechLevelHandler?.invoke(0f)
                     val message = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "تعذر الوصول إلى الميكروفون. تحقق من إذن الميكروفون."
                         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "إذن الميكروفون غير ممنوح لتطبيق مُستندي."
@@ -490,6 +497,7 @@ private fun MostanadiApp(store: SecureStore) {
     var showMicPermissionDialog by remember { mutableStateOf(false) }
     var voiceListening by remember { mutableStateOf(false) }
     var voicePartialText by remember { mutableStateOf("") }
+    var voiceInputLevel by remember { mutableFloatStateOf(0f) }
     var attachmentStatus by remember { mutableStateOf("") }
     var extractionPreview by remember { mutableStateOf<ExtractedPreview?>(null) }
     var pendingDeleteRecordId by remember { mutableStateOf<Long?>(null) }
@@ -609,8 +617,10 @@ private fun MostanadiApp(store: SecureStore) {
             }
         }
     }
+    activity.setSpeechLevelHandler { level -> voiceInputLevel = level }
     activity.setSpeechResultHandler { resultCode, resultData ->
         voiceListening = false
+        voiceInputLevel = 0f
         voicePartialText = ""
         try {
             val speechError = resultData?.getStringExtra(MainActivity.EXTRA_SPEECH_ERROR)
@@ -654,6 +664,7 @@ private fun MostanadiApp(store: SecureStore) {
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
             }
             voicePartialText = ""
+            voiceInputLevel = 0f
             voiceListening = true
             voiceStatus = "جارٍ الاستماع إلى طلبك…"
             activity.startNativeSpeechRecognition()
@@ -992,12 +1003,28 @@ private fun MostanadiApp(store: SecureStore) {
                             // Keep voice feedback compact: the former waveform panel consumed
                             // valuable vertical space and pushed search results out of view.
                             if (voiceListening || voiceStatus.isNotBlank()) {
-                                Text(
-                                    voicePartialText.ifBlank { if (voiceListening) "جارٍ الاستماع إلى سؤالك…" else voiceStatus },
-                                    color = if (voiceListening) Green else Muted,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 2.dp)
-                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (voiceListening) {
+                                        MsVoiceWaveform(
+                                            isListening = true,
+                                            description = "مؤشر بصري لمستوى الصوت أثناء الاستماع",
+                                            modifier = Modifier.height(18.dp),
+                                            barCount = 9,
+                                            maxBarHeight = 16.dp,
+                                            barWidth = 2.dp,
+                                            level = voiceInputLevel
+                                        )
+                                    }
+                                    Text(
+                                        voicePartialText.ifBlank { if (voiceListening) "جارٍ الاستماع إلى صوتك…" else voiceStatus },
+                                        color = if (voiceListening) Green else Muted,
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                }
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
