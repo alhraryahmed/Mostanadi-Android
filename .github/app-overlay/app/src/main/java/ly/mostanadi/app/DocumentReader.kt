@@ -18,30 +18,47 @@ import java.io.File
 import java.io.FileOutputStream
 
 data class ExtractedField(val label: String, val value: String)
+data class DocumentExtractionResult(
+    val text: String,
+    val totalPages: Int? = null,
+    val processedPages: Int? = null,
+    val warnings: List<String> = emptyList(),
+)
+private data class PdfOcrResult(
+    val text: String,
+    val totalPages: Int,
+    val processedPages: Int,
+    val warnings: List<String>,
+)
 
 object DocumentReader {
+    private const val MAX_PDF_OCR_PAGES = 100
+
     suspend fun extract(context: Context, uri: Uri): String =
+        extractDetailed(context, uri).text
+
+    suspend fun extractDetailed(context: Context, uri: Uri): DocumentExtractionResult =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             val isPdf = context.contentResolver.getType(uri).orEmpty().contains("pdf", true) ||
                 uri.toString().lowercase().endsWith(".pdf")
             val embeddedText = if (isPdf) extractPdfText(context, uri) else ""
-            // Avoid an expensive second pass on text-rich PDFs when the important
-            // passport fields are already present. Scanned and partially searchable
-            // PDFs still go through page-by-page OCR.
             val embeddedFields = if (embeddedText.isBlank()) emptyList() else fields(embeddedText)
             val embeddedIsSufficient = embeddedText.length >= 250 &&
                 embeddedFields.size >= 4 &&
                 embeddedFields.any { it.label == "رقم الجواز" }
-            val imageText = when {
-                isPdf && !embeddedIsSufficient -> ocrPdf(context, uri)
-                !isPdf -> ocrImage(context, uri)
-                else -> ""
-            }
-            listOf(embeddedText, imageText)
+            val pdfResult = if (isPdf && !embeddedIsSufficient) ocrPdf(context, uri) else null
+            val imageText = if (!isPdf) ocrImage(context, uri) else ""
+            val combined = listOf(embeddedText, pdfResult?.text.orEmpty(), imageText)
                 .map(String::trim)
                 .filter(String::isNotBlank)
                 .distinct()
                 .joinToString("\n\n")
+            DocumentExtractionResult(
+                text = combined,
+                totalPages = pdfResult?.totalPages,
+                processedPages = pdfResult?.processedPages,
+                warnings = pdfResult?.warnings.orEmpty(),
+            )
         }
 
     private fun extractPdfText(context: Context, uri: Uri): String = try {
@@ -167,17 +184,23 @@ object DocumentReader {
         }
     }
 
-    private fun ocrPdf(context: Context, uri: Uri): String {
-        val descriptor = context.contentResolver.openFileDescriptor(uri, "r") ?: return ""
+    private fun ocrPdf(context: Context, uri: Uri): PdfOcrResult {
+        val descriptor = context.contentResolver.openFileDescriptor(uri, "r")
+            ?: return PdfOcrResult("", 0, 0, listOf("تعذر فتح ملف PDF لمعالجة صفحاته."))
         val pages = mutableListOf<String>()
+        val warnings = mutableListOf<String>()
+        var totalPages = 0
+        var processedPages = 0
         descriptor.use { fd ->
             PdfRenderer(fd).use { renderer ->
-                for (index in 0 until minOf(renderer.pageCount, 20)) {
-                    runCatching {
+                totalPages = renderer.pageCount
+                val pageLimit = minOf(totalPages, MAX_PDF_OCR_PAGES)
+                for (index in 0 until pageLimit) {
+                    try {
                         renderer.openPage(index).use { page ->
-                            val maxDimensionScale = 1700f / maxOf(page.width, page.height).coerceAtLeast(1)
-                            val pixelBudgetScale = kotlin.math.sqrt(2_400_000f / (page.width.toFloat() * page.height.toFloat()).coerceAtLeast(1f))
-                            val scale = minOf(1.7f, maxDimensionScale, pixelBudgetScale).coerceAtLeast(0.25f)
+                            val maxDimensionScale = 2200f / maxOf(page.width, page.height).coerceAtLeast(1)
+                            val pixelBudgetScale = kotlin.math.sqrt(4_000_000f / (page.width.toFloat() * page.height.toFloat()).coerceAtLeast(1f))
+                            val scale = minOf(2.0f, maxDimensionScale, pixelBudgetScale).coerceAtLeast(0.25f)
                             val bitmap = Bitmap.createBitmap(
                                 (page.width * scale).toInt().coerceAtLeast(1),
                                 (page.height * scale).toInt().coerceAtLeast(1),
@@ -186,18 +209,24 @@ object DocumentReader {
                             try {
                                 bitmap.eraseColor(android.graphics.Color.WHITE)
                                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                                ocrBitmap(context, bitmap).takeIf(String::isNotBlank)?.let {
-                                    pages += "صفحة ${index + 1}\n$it"
-                                }
+                                val pageText = ocrBitmap(context, bitmap)
+                                if (pageText.isNotBlank()) pages += "صفحة ${index + 1}\n$pageText"
+                                else warnings += "لم يتم التعرف على نص في الصفحة ${index + 1}."
+                                processedPages++
                             } finally {
                                 bitmap.recycle()
                             }
                         }
+                    } catch (error: Exception) {
+                        warnings += "تعذرت معالجة الصفحة ${index + 1}: ${error.localizedMessage ?: "خطأ غير معروف"}."
                     }
+                }
+                if (totalPages > MAX_PDF_OCR_PAGES) {
+                    warnings += "تمت معالجة أول $MAX_PDF_OCR_PAGES صفحة من أصل $totalPages صفحة لتجنب استهلاك موارد الجهاز بشكل مفرط."
                 }
             }
         }
-        return pages.joinToString("\n\n")
+        return PdfOcrResult(pages.joinToString("\n\n"), totalPages, processedPages, warnings)
     }
 
     private fun latinDigits(input: String): String = input.map { character ->
