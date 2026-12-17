@@ -78,7 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ly.mostanadi.app.ui.design.*
 
-private data class ExtractedPreview(val personId: Long, val fileName: String, val documentRecordId: Long, val documentType: String, val fields: List<ExtractedField>, warnings: List<String> = emptyList())
+private data class ExtractedPreview(val personId: Long, val fileName: String, val documentRecordId: Long, val documentType: String, val fields: List<ExtractedField>, val warnings: List<String> = emptyList())
 
 class MainActivity : FragmentActivity() {
     private var attachmentResult: ((Uri?) -> Unit)? = null
