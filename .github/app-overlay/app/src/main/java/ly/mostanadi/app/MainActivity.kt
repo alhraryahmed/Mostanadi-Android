@@ -328,7 +328,7 @@ private fun MostanadiApp(store: SecureStore) {
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 .orEmpty()
             if (resultCode == android.app.Activity.RESULT_OK && alternatives.isNotEmpty()) {
-                val spokenQuery = alternatives.first().trim()
+                val spokenQuery = (ArabicSearch.bestVoiceQuery(alternatives) ?: alternatives.first()).trim()
                 search = spokenQuery
                 voicePartialText = spokenQuery
                 val matchedIds = records
