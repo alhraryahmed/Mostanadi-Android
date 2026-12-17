@@ -9,7 +9,14 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.io.DataInputStream
 import java.nio.ByteBuffer
+import java.util.UUID
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -47,6 +54,43 @@ internal object VaultCipher {
             .putInt(cipher.iv.size).put(cipher.iv).put(encrypted).array()
         return Base64.encodeToString(combined, Base64.NO_WRAP)
     }
+    fun encryptFile(context: Context, source: Uri, target: File) {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key(createIfMissing = false))
+        context.contentResolver.openInputStream(source)?.use { input ->
+            FileOutputStream(target).use { output ->
+                output.write(cipher.iv)
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    cipher.update(buffer, 0, count)?.let(output::write)
+                }
+                cipher.doFinal().let(output::write)
+                output.fd.sync()
+            }
+        } ?: throw IllegalStateException("تعذر قراءة الملف المصدر.")
+    }
+
+    fun decryptFile(source: File, target: File) {
+        DataInputStream(FileInputStream(source)).use { input ->
+            val iv = ByteArray(12)
+            input.readFully(iv)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            cipher.init(Cipher.DECRYPT_MODE, key(createIfMissing = false), GCMParameterSpec(128, iv))
+            FileOutputStream(target).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    cipher.update(buffer, 0, count)?.let(output::write)
+                }
+                cipher.doFinal().let(output::write)
+                output.fd.sync()
+            }
+        }
+    }
+
     fun open(value: String): String {
         try {
             val bytes = Base64.decode(value, Base64.NO_WRAP)
@@ -72,6 +116,8 @@ internal object VaultCipher {
 
 internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicationContext, "mostanadi_secure.db", null, 2) {
     private val appContext = context.applicationContext
+    private val encryptedAttachmentDirectory = File(appContext.filesDir, "encrypted-attachments")
+    private val attachmentPreviewDirectory = File(appContext.cacheDir, "attachment-previews")
 
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
@@ -160,10 +206,20 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
         if (candidates.isEmpty()) return
         val stillUsed = attachmentUris()
         candidates.filterNot { it in stillUsed }.forEach { uri ->
-            runCatching {
-                appContext.contentResolver.releasePersistableUriPermission(
-                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
+            if (uri.scheme == "mostanadi-encrypted") {
+                val id = uri.host.orEmpty()
+                if (runCatching { UUID.fromString(id) }.isSuccess) {
+                    File(encryptedAttachmentDirectory, "$id.enc").delete()
+                    File(attachmentPreviewDirectory, "$id.tmp").delete()
+                    attachmentPreviewDirectory.listFiles()
+                        ?.filter { it.name.startsWith("$id.") }?.forEach(File::delete)
+                }
+            } else {
+                runCatching {
+                    appContext.contentResolver.releasePersistableUriPermission(
+                        uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                }
             }
         }
     }
@@ -199,6 +255,70 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
         writableDatabase.insertOrThrow("records", null, ContentValues().apply {
             put("person_id", personId); put("label", VaultCipher.seal(label.trim())); put("value", VaultCipher.seal(value.trim()))
         })
+
+    fun addEncryptedAttachment(personId: Long, displayName: String, source: Uri): Long {
+        require(displayName.isNotBlank()) { "Attachment name cannot be blank" }
+        if (!encryptedAttachmentDirectory.exists() && !encryptedAttachmentDirectory.mkdirs()) {
+            throw IllegalStateException("تعذر إنشاء مساحة تخزين المرفقات المشفرة.")
+        }
+        val id = UUID.randomUUID().toString()
+        val encryptedFile = File(encryptedAttachmentDirectory, "$id.enc")
+        val temporaryFile = File(encryptedAttachmentDirectory, "$id.tmp")
+        try {
+            VaultCipher.encryptFile(appContext, source, temporaryFile)
+            if (!temporaryFile.renameTo(encryptedFile)) {
+                throw IllegalStateException("تعذر حفظ المرفق المشفر.")
+            }
+            val storedUri = Uri.Builder()
+                .scheme("mostanadi-encrypted")
+                .authority(id)
+                .appendPath(displayName)
+                .build()
+                .toString()
+            return writableDatabase.insertOrThrow("records", null, ContentValues().apply {
+                put("person_id", personId)
+                put("label", VaultCipher.seal("مرفق: $displayName"))
+                put("value", VaultCipher.seal(storedUri))
+            })
+        } catch (error: Exception) {
+            temporaryFile.delete()
+            encryptedFile.delete()
+            throw error
+        }
+    }
+
+    fun openAttachmentUri(storedUri: Uri): Uri {
+        if (storedUri.scheme != "mostanadi-encrypted") return storedUri
+        val id = storedUri.host ?: throw IllegalArgumentException("مرجع المرفق المشفر غير صالح.")
+        require(runCatching { UUID.fromString(id) }.isSuccess) { "مرجع المرفق المشفر غير صالح." }
+        val encryptedFile = File(encryptedAttachmentDirectory, "$id.enc")
+        require(encryptedFile.isFile) { "ملف المرفق المشفر غير موجود." }
+        if (!attachmentPreviewDirectory.exists() && !attachmentPreviewDirectory.mkdirs()) {
+            throw IllegalStateException("تعذر تجهيز معاينة المرفق.")
+        }
+        val displayName = storedUri.lastPathSegment.orEmpty()
+        val extension = displayName.substringAfterLast('.', "").lowercase()
+            .filter(Char::isLetterOrDigit).take(10)
+        val preview = File(attachmentPreviewDirectory, id + if (extension.isBlank()) ".bin" else ".$extension")
+        val temporary = File(attachmentPreviewDirectory, "$id.tmp")
+        try {
+            VaultCipher.decryptFile(encryptedFile, temporary)
+            if (!temporary.renameTo(preview)) throw IllegalStateException("تعذر تجهيز الملف للعرض.")
+            return FileProvider.getUriForFile(
+                appContext, "${appContext.packageName}.fileprovider", preview
+            )
+        } catch (error: Exception) {
+            temporary.delete()
+            preview.delete()
+            throw IllegalStateException("تعذر فك تشفير المرفق. بقيت النسخة المشفرة محفوظة.", error)
+        }
+    }
+
+    fun attachmentMimeType(uri: Uri, displayName: String): String {
+        if (uri.scheme != "mostanadi-encrypted") return appContext.contentResolver.getType(uri) ?: "*/*"
+        val extension = displayName.substringAfterLast('.', "").lowercase()
+        return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: "*/*"
+    }
 
     fun addExtractedRecord(personId: Long, label: String, value: String, sourceDocumentId: Long): Boolean {
         val cleanLabel = label.trim()
