@@ -227,12 +227,24 @@ object DocumentReader {
         return null
     }
 
+    fun documentType(text: String): String {
+        val normalized = text.lowercase()
+        return when {
+            normalized.contains("birth certificate") || normalized.contains("شهادة الميلاد") || normalized.contains("شهادة ولادة") -> "شهادة ميلاد"
+            normalized.contains("passport") || normalized.contains("جواز السفر") || normalized.contains("رقم الجواز") || normalized.contains("p<") -> "جواز سفر"
+            normalized.contains("national id") || normalized.contains("الرقم الوطني") || normalized.contains("بطاقة شخصية") || normalized.contains("هوية") -> "هوية"
+            else -> "مستند عام"
+        }
+    }
+
     fun fields(text: String): List<ExtractedField> {
         val source = latinDigits(text)
         val output = mutableListOf<ExtractedField>()
 
         fun add(label: String, value: String?) {
-            val clean = value?.trim()?.trim(':', '-', ' ', '<')?.replace(Regex("\\s+"), "")
+            val clean = value?.trim()?.trim(':', '-', ' ', '<')
+                ?.replace(Regex("\\s+"), " ")
+                ?.replace(Regex("\\s*([,،-])\\s*"), "$1")
             if (!clean.isNullOrBlank() && clean.length in 2..80 &&
                 output.none { it.label == label }) {
                 output += ExtractedField(label, clean)
@@ -282,6 +294,76 @@ object DocumentReader {
             "الرقم الوطني",
             Regex("(?i)(?:national\\s*(?:id|number)|الرقم\\s*الوطني|رقم\\s*وطني)\\s*[:：-]\\s*([0-9]{8,14})")
         )
-        return output
+        capture(
+            "مكان الإصدار",
+            Regex("(?i)(?:place\\s*of\\s*issue|issuing\\s*place|مكان\\s*الإصدار|مكان\\s*الاصدار)\\s*[:：-]\\s*([^\\n]{2,50})")
+        )
+        capture(
+            "مكان الميلاد",
+            Regex("(?i)(?:place\\s*of\\s*birth|birthplace|مكان\\s*الميلاد)\\s*[:：-]\\s*([^\\n]{2,50})")
+        )
+        capture(
+            "اسم الأب",
+            Regex("(?i)(?:father(?:'s)?\\s*name|اسم\\s*الأب|اسم\\s*الاب)\\s*[:：-]\\s*([^\\n]{2,60})")
+        )
+        capture(
+            "اسم الأم",
+            Regex("(?i)(?:mother(?:'s)?\\s*name|اسم\\s*الأم)\\s*[:：-]\\s*([^\\n]{2,60})")
+        )
+        // Fallback line parser: OCR commonly inserts spaces or punctuation inside
+        // labels and numeric values. Normalize each line independently so a value
+        // cannot accidentally consume the following field.
+        val normalizedLines = source.lineSequence().map { it.trim() }.filter { it.isNotBlank() }.toList()
+        fun lineValue(pattern: Regex): String? = normalizedLines.firstNotNullOfOrNull { line ->
+            pattern.find(line)?.groupValues?.getOrNull(1)?.trim()
+        }
+
+        if (output.none { it.label == "الرقم الوطني" }) {
+            val nationalId = lineValue(Regex(
+                "(?i)(?:national\\s*(?:id|number)|الرقم\\s*الوطني|رقم\\s*وطني)\\s*[:：#-]?\\s*([0-9][0-9\\s-]{7,20})"
+            ))?.filter(Char::isDigit)
+            add("الرقم الوطني", nationalId)
+        }
+        if (output.none { it.label == "رقم الهاتف" }) {
+            val phone = lineValue(Regex(
+                "(?i)(?:phone|mobile|telephone|رقم\\s*(?:الهاتف|التلفون|التليفون)|الهاتف|التلفون)\\s*[:：#-]?\\s*(\\+?[0-9][0-9 ()-]{6,22})"
+            ))
+            add("رقم الهاتف", phone)
+        }
+        if (output.none { it.label == "العنوان" }) {
+            add("العنوان", lineValue(Regex(
+                "(?i)(?:address|عنوان\\s*السكن|العنوان)\\s*[:：-]\\s*(.+)$"
+            )))
+        }
+        if (output.none { it.label == "رقم الجواز" }) {
+            val printedPassport = lineValue(Regex(
+                "(?i)(?:passport\\s*(?:no\\.?|number|#)|رقم\\s*(?:جواز\\s*السفر|الجواز))\\s*[:：#-]?\\s*([A-Z0-9][A-Z0-9-]{5,11})"
+            ))
+            add("رقم الجواز", printedPassport)
+        }
+        if (output.none { it.label == "رقم الجواز" }) {
+            // TD3 MRZ line two: document number is the first nine characters.
+            val mrzNumber = normalizedLines.firstNotNullOfOrNull { line ->
+                val compact = line.uppercase().replace(Regex("[^A-Z0-9<]"), "")
+                if (compact.length >= 15 && compact.contains("LBY") &&
+                    compact.firstOrNull()?.isLetterOrDigit() == true &&
+                    compact.any(Char::isDigit)) {
+                    compact.takeWhile { it != '<' }.take(9).takeIf { it.length in 6..9 }
+                } else null
+            }
+            add("رقم الجواز", mrzNumber)
+        }
+
+        // Keep universally useful identity/contact fields even when the document
+        // is classified as a passport or birth certificate. Classification narrows
+        // document-specific fields; it must not discard a clearly labelled national ID.
+        val common = setOf("الاسم", "الرقم الوطني", "رقم الهاتف", "العنوان")
+        val documentSpecific = when (documentType(source)) {
+            "جواز سفر" -> setOf("رقم الجواز", "تاريخ الإصدار", "تاريخ الانتهاء", "مكان الإصدار", "تاريخ الميلاد")
+            "شهادة ميلاد" -> setOf("تاريخ الميلاد", "مكان الميلاد", "اسم الأب", "اسم الأم")
+            "هوية" -> setOf("تاريخ الميلاد")
+            else -> setOf("رقم الجواز", "تاريخ الميلاد", "تاريخ الإصدار", "تاريخ الانتهاء", "مكان الإصدار", "مكان الميلاد", "اسم الأب", "اسم الأم")
+        }
+        return output.filter { it.label in common || it.label in documentSpecific }
     }
 }
