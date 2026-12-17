@@ -407,8 +407,8 @@ private fun MostanadiApp(store: SecureStore) {
                         Modifier.fillMaxWidth().statusBarsPadding().background(Brush.linearGradient(listOf(Color(0xFF102B4E), Color(0xFF2459A6)))).padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        IconButton(onClick = { showMenu = !showMenu }, modifier = Modifier.size(48.dp).background(MsColors.Background, CircleShape)) {
-                            Text("☰", color = MsColors.Primary, style = MaterialTheme.typography.titleLarge)
+                        IconButton(onClick = { showMenu = !showMenu }, modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)) {
+                            Text("☰", color = Color.White, style = MaterialTheme.typography.titleLarge)
                         }
                         Spacer(Modifier.weight(1f))
                         Column(horizontalAlignment = Alignment.End) {
@@ -419,7 +419,7 @@ private fun MostanadiApp(store: SecureStore) {
                         Spacer(Modifier.width(14.dp))
                         IconButton(onClick = { if (active == null) { section = "people"; peopleSearch = "" } else { search = ""; voiceResultIds = null } },
                             modifier = Modifier.size(48.dp).background(MsColors.Background, CircleShape)) {
-                            Icon(Icons.Default.Search, "بحث", tint = MsColors.Primary)
+                            Icon(Icons.Default.Search, "بحث", tint = Color.White)
                         }
                     }
                     if (active == null) {
@@ -825,15 +825,15 @@ private fun MostanadiApp(store: SecureStore) {
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
-                                Modifier.fillMaxWidth().background(GreenSoft, RoundedCornerShape(18.dp)).padding(16.dp),
+                                .fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF102B4E), Color(0xFF2459A6))), RoundedCornerShape(18.dp)).padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
-                                    Text("مُستندي", color = Green, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
-                                    Text("إدارة وثائقك وبياناتك", color = Muted, style = MaterialTheme.typography.bodySmall)
+                                    Text("مُستندي", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                                    Text("إدارة وثائقك وبياناتك", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.bodySmall)
                                 }
                                 TextButton(onClick = { showMenu = false }) {
-                                    Text("×", color = Green, style = MaterialTheme.typography.headlineMedium)
+                                    Text("×", color = MsColors.LogoGold, style = MaterialTheme.typography.headlineMedium)
                                 }
                             }
                             Spacer(Modifier.height(18.dp))
