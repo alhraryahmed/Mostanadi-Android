@@ -78,7 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ly.mostanadi.app.ui.design.*
 
-private data class ExtractedPreview(val personId: Long, val fileName: String, val documentRecordId: Long, val documentType: String, val fields: List<ExtractedField>)
+private data class ExtractedPreview(val personId: Long, val fileName: String, val documentRecordId: Long, val documentType: String, val fields: List<ExtractedField>, warnings: List<String> = emptyList())
 
 class MainActivity : FragmentActivity() {
     private var attachmentResult: ((Uri?) -> Unit)? = null
@@ -275,7 +275,7 @@ private fun MostanadiApp(store: SecureStore) {
                 attachmentStatus = "حُفظ المرفق. جارٍ استخراج النص محلياً…"
                 scope.launch {
                     val extraction = withContext(Dispatchers.IO) {
-                        runCatching { DocumentReader.extract(context.applicationContext, uri) }
+                        runCatching { DocumentReader.extractDetailed(context.applicationContext, uri) }
                     }
                     if (active?.id != ownerId) {
                         attachmentStatus = "اكتملت معالجة المستند السابق. افتح ملف صاحبه لمراجعة النتيجة."
@@ -283,12 +283,13 @@ private fun MostanadiApp(store: SecureStore) {
                         extractionPreview = null
                         attachmentStatus = "حُفظ المرفق، لكن تعذر استخراج النص. يمكنك فتح الملف دون فقدانه."
                     } else {
-                        val extracted = extraction.getOrThrow()
+                        val result = extraction.getOrThrow()
+                        val extracted = result.text
                         if (extracted.isBlank()) {
                             attachmentStatus = "حُفظ المرفق، لكن لم يُعثر على نص قابل للاستخراج. قد يكون ممسوحاً ضوئياً أو محمياً."
                         } else {
                             val extractedFields = DocumentReader.fields(extracted)
-                            extractionPreview = ExtractedPreview(ownerId, displayName, sourceDocumentId, DocumentReader.documentType(extracted), extractedFields)
+                            extractionPreview = ExtractedPreview(ownerId, displayName, sourceDocumentId, DocumentReader.documentType(extracted), extractedFields, result.warnings)
                             attachmentStatus = if (extractedFields.isEmpty()) "تمت قراءة الملف، لكن لم نتعرف على حقول مفيدة. لم يُحفظ النص الخام كبيان."
                                 else "تم التعرف على ${extractedFields.size} حقلاً. راجعها قبل إضافتها إلى بيانات الملف."
                         }
@@ -994,6 +995,13 @@ private fun MostanadiApp(store: SecureStore) {
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(preview.fileName, color = Green, fontWeight = FontWeight.SemiBold)
                     Text("نوع المستند المتوقع: ${preview.documentType}")
+                     if (preview.warnings.isNotEmpty()) {
+                         Text("ملاحظات المعالجة:", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
+                         preview.warnings.take(5).forEach { warning ->
+                             Text("• $warning", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                         }
+                         if (preview.warnings.size > 5) Text("وملاحظات أخرى: ${preview.warnings.size - 5}", style = MaterialTheme.typography.labelSmall)
+                     }
                     if (reviewedFields.isEmpty()) {
                         Text("لم يتم التعرف على حقول يمكن حفظها. لم يُحفظ النص الخام كبيان.")
                     } else {
