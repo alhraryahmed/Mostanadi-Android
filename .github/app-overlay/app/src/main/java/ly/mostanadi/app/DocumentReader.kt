@@ -244,13 +244,38 @@ object DocumentReader {
             .filter { it.length >= 25 }
             .toList()
 
+        fun mrzValue(character: Char): Int = when (character) {
+            in '0'..'9' -> character - '0'
+            in 'A'..'Z' -> character - 'A' + 10
+            '<' -> 0
+            else -> -1
+        }
+
+        fun hasValidCheckDigit(value: String, check: Char): Boolean {
+            val expected = check.digitToIntOrNull() ?: return false
+            val weights = intArrayOf(7, 3, 1)
+            val sum = value.mapIndexed { index, character ->
+                val number = mrzValue(character)
+                if (number < 0) return false
+                number * weights[index % weights.size]
+            }.sum()
+            return sum % 10 == expected
+        }
+
         for (index in lines.indices) {
             val line = lines[index]
             val isPassportLine = line.startsWith("P<") || line.startsWith("P") && line.contains("LBY")
             val next = if (isPassportLine && index + 1 < lines.size) lines[index + 1] else line
             if (isPassportLine || next.contains("LBY") && next.length >= 30) {
-                val candidate = next.take(9).replace("<", "").filter { it.isLetterOrDigit() }
-                if (candidate.length in 6..9 && candidate.any(Char::isDigit)) return candidate
+                // TD3 line 2 starts with the 9-character document number followed
+                // by its mandatory check digit. Reject a plausible-looking number
+                // when the check digit proves that OCR likely misread a character.
+                val documentNumber = next.take(9)
+                val checkDigit = next.getOrNull(9) ?: continue
+                val candidate = documentNumber.replace("<", "")
+                    .filter { it.isLetterOrDigit() }
+                if (candidate.length in 6..9 && candidate.any(Char::isDigit) &&
+                    hasValidCheckDigit(documentNumber, checkDigit)) return candidate
             }
         }
         return null
@@ -370,19 +395,6 @@ object DocumentReader {
             ))
             add("رقم الجواز", printedPassport)
         }
-        if (output.none { it.label == "رقم الجواز" }) {
-            // TD3 MRZ line two: document number is the first nine characters.
-            val mrzNumber = normalizedLines.firstNotNullOfOrNull { line ->
-                val compact = line.uppercase().replace(Regex("[^A-Z0-9<]"), "")
-                if (compact.length >= 15 && compact.contains("LBY") &&
-                    compact.firstOrNull()?.isLetterOrDigit() == true &&
-                    compact.any(Char::isDigit)) {
-                    compact.takeWhile { it != '<' }.take(9).takeIf { it.length in 6..9 }
-                } else null
-            }
-            add("رقم الجواز", mrzNumber)
-        }
-
         // Keep universally useful identity/contact fields even when the document
         // is classified as a passport or birth certificate. Classification narrows
         // document-specific fields; it must not discard a clearly labelled national ID.
