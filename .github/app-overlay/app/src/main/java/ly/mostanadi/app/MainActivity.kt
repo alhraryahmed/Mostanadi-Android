@@ -825,7 +825,7 @@ private fun MostanadiApp(store: SecureStore) {
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Row(
-                                .fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF102B4E), Color(0xFF2459A6))), RoundedCornerShape(18.dp)).padding(16.dp),
+                                Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF102B4E), Color(0xFF2459A6))), RoundedCornerShape(18.dp)).padding(16.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(Modifier.weight(1f)) {
