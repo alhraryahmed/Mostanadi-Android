@@ -27,6 +27,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 
 /**
  * مكوّنات واجهة قابلة لإعادة الاستعمال بالهوية المعتمدة.
@@ -38,6 +40,7 @@ import androidx.compose.ui.unit.dp
 fun MsCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    contentPadding: Dp = MsSpacing.Lg,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val base = if (onClick != null) {
@@ -49,13 +52,13 @@ fun MsCard(
     }
     Card(
         modifier = base,
-        shape = MaterialTheme.shapes.large,
+        shape = RoundedCornerShape(MsDimens.CardRadius),
         colors = CardDefaults.cardColors(containerColor = MsColors.Surface),
         elevation = CardDefaults.cardElevation(defaultElevation = MsDimens.CardElevation),
-        border = BorderStroke(1.dp, MsColors.Border),
+        border = BorderStroke(MsDimens.CardBorderWidth, MsColors.Border),
     ) {
         Column(
-            modifier = Modifier.padding(MsSpacing.Lg),
+            modifier = Modifier.padding(contentPadding),
             verticalArrangement = Arrangement.spacedBy(MsSpacing.Sm),
             content = content,
         )

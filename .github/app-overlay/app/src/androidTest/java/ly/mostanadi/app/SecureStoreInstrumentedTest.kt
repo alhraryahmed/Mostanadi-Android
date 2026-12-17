@@ -1,9 +1,12 @@
 package ly.mostanadi.app
 
 import android.content.Context
+import android.net.Uri
+import java.io.File
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.After
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -112,4 +115,38 @@ class SecureStoreInstrumentedTest {
         assertEquals("تعذر فك تشفير هذا السجل", rows.single().label)
     }
 
+
+    @Test
+    fun importedAttachmentsAreEncryptedAndCanBeOpenedThroughPrivateProvider() {
+        store.addPerson("مالك المرفق")
+        val person = store.people().single()
+        val marker = "PRIVATE-ATTACHMENT-CONTENT-123456"
+        val source = File(context.cacheDir, "mostanadi-source-test.txt")
+        source.writeText(marker)
+        try {
+            val recordId = store.addEncryptedAttachment(
+                person.id, "وثيقة اختبار.txt", Uri.fromFile(source)
+            )
+            val storedUri = store.documentUri(recordId) ?: error("Missing encrypted attachment URI")
+            assertEquals("mostanadi-encrypted", storedUri.scheme)
+
+            val encrypted = File(
+                File(context.filesDir, "encrypted-attachments"),
+                "${storedUri.host}.enc"
+            )
+            assertTrue(encrypted.isFile)
+            assertFalse(String(encrypted.readBytes(), Charsets.ISO_8859_1).contains(marker))
+
+            val previewUri = store.openAttachmentUri(storedUri)
+            assertEquals("content", previewUri.scheme)
+            val restored = context.contentResolver.openInputStream(previewUri)?.use { it.readBytes() }
+                ?: error("Could not read decrypted preview")
+            assertArrayEquals(marker.toByteArray(), restored)
+
+            store.deleteRecord(recordId)
+            assertFalse(encrypted.exists())
+        } finally {
+            source.delete()
+        }
+    }
 }
