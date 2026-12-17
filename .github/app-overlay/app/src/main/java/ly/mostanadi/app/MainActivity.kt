@@ -299,27 +299,23 @@ private fun MostanadiApp(store: SecureStore) {
     }
     activity.setAttachmentResultHandler { uri ->
         if (uri != null && active != null) {
-            try {
-                val ownerId = active!!.id
-                val permissionGranted = runCatching {
-                    context.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                }.isSuccess
-                if (!permissionGranted) {
-                    attachmentStatus = "تعذر الاحتفاظ بصلاحية قراءة هذا الملف. اختر الملف من تطبيق الملفات مرة أخرى."
-                    return@setAttachmentResultHandler
+            val ownerId = active!!.id
+            val displayName = runCatching {
+                context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
                 }
-                val displayName = runCatching {
-                    context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                        val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+            }.getOrNull()?.takeIf { it.isNotBlank() } ?: "مرفق"
+            attachmentStatus = "جارٍ حفظ المرفق بتشفير محلي…"
+            scope.launch {
+                try {
+                    context.contentResolver.openFileDescriptor(uri, "r")?.use { }
+                        ?: throw IllegalStateException("تعذر الوصول إلى الملف المختار")
+                    val sourceDocumentId = withContext(Dispatchers.IO) {
+                        store.addEncryptedAttachment(ownerId, displayName, uri)
                     }
-                }.getOrNull()?.takeIf { it.isNotBlank() } ?: "مرفق"
-                context.contentResolver.openFileDescriptor(uri, "r")?.use { }
-                    ?: throw IllegalStateException("تعذر الوصول إلى الملف المختار")
-                val sourceDocumentId = store.addRecord(ownerId, "مرفق: $displayName", uri.toString())
-                records = store.records(ownerId)
-                attachmentStatus = "حُفظ المرفق. جارٍ استخراج النص محلياً…"
-                scope.launch {
+                    records = store.records(ownerId)
+                    attachmentStatus = "حُفظ المرفق مشفراً على الجهاز. جارٍ استخراج النص محلياً…"
                     val extraction = withContext(Dispatchers.IO) {
                         runCatching { DocumentReader.extractDetailed(context.applicationContext, uri) }
                     }
@@ -327,23 +323,28 @@ private fun MostanadiApp(store: SecureStore) {
                         attachmentStatus = "اكتملت معالجة المستند السابق. افتح ملف صاحبه لمراجعة النتيجة."
                     } else if (extraction.isFailure) {
                         extractionPreview = null
-                        attachmentStatus = "حُفظ المرفق، لكن تعذر استخراج النص. يمكنك فتح الملف دون فقدانه."
+                        attachmentStatus = "حُفظ المرفق مشفراً، لكن تعذر استخراج النص. يمكنك فتح الملف دون فقدانه."
                     } else {
                         val result = extraction.getOrThrow()
-                        val extracted = result.text
-                        if (extracted.isBlank()) {
-                            attachmentStatus = "حُفظ المرفق، لكن لم يُعثر على نص قابل للاستخراج. قد يكون ممسوحاً ضوئياً أو محمياً."
+                        if (result.text.isBlank()) {
+                            attachmentStatus = "حُفظ المرفق مشفراً، لكن لم يُعثر على نص قابل للاستخراج. قد يكون ممسوحاً ضوئياً أو محمياً."
                         } else {
-                            val extractedFields = DocumentReader.fields(extracted)
-                            extractionPreview = ExtractedPreview(ownerId, displayName, sourceDocumentId, DocumentReader.documentType(extracted), extractedFields, result.warnings)
-                            attachmentStatus = if (extractedFields.isEmpty()) "تمت قراءة الملف، لكن لم نتعرف على حقول مفيدة. لم يُحفظ النص الخام كبيان."
-                                else "تم التعرف على ${extractedFields.size} حقلاً. راجعها قبل إضافتها إلى بيانات الملف."
+                            val extractedFields = DocumentReader.fields(result.text)
+                            extractionPreview = ExtractedPreview(
+                                ownerId, displayName, sourceDocumentId,
+                                DocumentReader.documentType(result.text), extractedFields, result.warnings
+                            )
+                            attachmentStatus = if (extractedFields.isEmpty()) {
+                                "تمت قراءة الملف، لكن لم نتعرف على حقول مفيدة. لم يُحفظ النص الخام كبيان."
+                            } else {
+                                "تم التعرف على ${extractedFields.size} حقلاً. راجعها قبل إضافتها إلى بيانات الملف."
+                            }
                         }
                     }
+                } catch (error: Exception) {
+                    android.util.Log.e("MostanadiAttachment", "Encrypted attachment import failed", error)
+                    attachmentStatus = "تعذر حفظ المرفق: ${error.localizedMessage ?: "خطأ غير معروف"}."
                 }
-            } catch (error: Exception) {
-                android.util.Log.e("MostanadiAttachment", "Attachment import failed", error)
-                attachmentStatus = "تعذر إضافة المرفق: ${error.localizedMessage ?: "خطأ غير معروف"}. لم يتم إغلاق التطبيق."
             }
         }
     }
@@ -515,13 +516,12 @@ private fun MostanadiApp(store: SecureStore) {
                                                 }) { Icon(Icons.Default.Edit, "إعادة تسمية الوثيقة", tint = Green) }
                                                 IconButton(onClick = {
                                                     try {
-                                                        val type = context.contentResolver.getType(doc.uri) ?: "*/*"
-                                                        context.contentResolver.openFileDescriptor(doc.uri, "r")?.use { }
-                                                            ?: throw IllegalStateException("لم يعد الملف متاحاً في موقعه الأصلي")
+                                                        val openedUri = store.openAttachmentUri(doc.uri)
+                                                        val type = store.attachmentMimeType(doc.uri, doc.label.removePrefix("مرفق:").trim())
                                                         val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                                                            setDataAndType(doc.uri, type)
+                                                            setDataAndType(openedUri, type)
                                                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                                            clipData = ClipData.newUri(context.contentResolver, "مرفق مُستندي", doc.uri)
+                                                            clipData = ClipData.newUri(context.contentResolver, "مرفق مُستندي", openedUri)
                                                         }
                                                         context.startActivity(viewIntent)
                                                     } catch (error: Exception) {
@@ -774,9 +774,10 @@ private fun MostanadiApp(store: SecureStore) {
                                                         TextButton(onClick = {
                                                             val sourceUri = store.documentUri(item.sourceDocumentId)
                                                             if (sourceUri != null) runCatching {
-                                                                val mime = context.contentResolver.getType(sourceUri) ?: "*/*"
+                                                                val openedUri = store.openAttachmentUri(sourceUri)
+                                                                val mime = store.attachmentMimeType(sourceUri, sourceUri.lastPathSegment.orEmpty())
                                                                 context.startActivity(Intent(Intent.ACTION_VIEW).apply {
-                                                                    setDataAndType(sourceUri, mime)
+                                                                    setDataAndType(openedUri, mime)
                                                                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                                                                 })
                                                             }.onFailure { attachmentStatus = "تعذر فتح المستند المصدر." }
