@@ -8,6 +8,8 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.RecognitionListener
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import android.os.Bundle
@@ -88,6 +90,7 @@ class MainActivity : FragmentActivity() {
     private var attachmentResult: ((Uri?) -> Unit)? = null
     private var speechResult: ((Int, Intent?) -> Unit)? = null
     private var microphonePermissionResult: ((Boolean) -> Unit)? = null
+    private var speechRecognizer: SpeechRecognizer? = null
 
     fun setAttachmentResultHandler(handler: (Uri?) -> Unit) { attachmentResult = handler }
     fun setSpeechResultHandler(handler: (Int, Intent?) -> Unit) { speechResult = handler }
@@ -105,6 +108,61 @@ class MainActivity : FragmentActivity() {
 
     fun openSpeechRecognizer(intent: Intent) {
         startActivityForResult(intent, REQUEST_SPEECH)
+    }
+
+    /** Uses Android RecognitionService directly rather than launching Google's voice UI. */
+    fun startNativeSpeechRecognition(): Boolean {
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            speechResult?.invoke(android.app.Activity.RESULT_CANCELED,
+                Intent().putExtra(EXTRA_SPEECH_ERROR, "خدمة التعرف على الكلام غير متاحة على هذا الجهاز. تحقق من تفعيل خدمة التعرف على الكلام في إعدادات النظام."))
+            return false
+        }
+        return try {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+            val recognizer = SpeechRecognizer.createSpeechRecognizer(this)
+            speechRecognizer = recognizer
+            recognizer.setRecognitionListener(object : RecognitionListener {
+                override fun onReadyForSpeech(params: Bundle?) {}
+                override fun onBeginningOfSpeech() {}
+                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onBufferReceived(buffer: ByteArray?) {}
+                override fun onEndOfSpeech() {}
+                override fun onEvent(eventType: Int, params: Bundle?) {}
+                override fun onPartialResults(partialResults: Bundle?) {}
+                override fun onResults(results: Bundle?) {
+                    val phrases = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    speechResult?.invoke(
+                        if (phrases.isNullOrEmpty()) android.app.Activity.RESULT_CANCELED else android.app.Activity.RESULT_OK,
+                        Intent().putStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS, phrases)
+                    )
+                }
+                override fun onError(error: Int) {
+                    val message = when (error) {
+                        SpeechRecognizer.ERROR_AUDIO -> "تعذر الوصول إلى الميكروفون. تحقق من إذن الميكروفون."
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "إذن الميكروفون غير ممنوح لتطبيق مُستندي."
+                        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "تعذر الاتصال بخدمة التعرف على الكلام. تحقق من الإنترنت أو استخدم البحث الكتابي."
+                        SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم نلتقط كلاماً واضحاً. حاول مرة أخرى."
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "خدمة الصوت مشغولة الآن. انتظر لحظة ثم أعد المحاولة."
+                        SpeechRecognizer.ERROR_SERVER -> "خدمة التعرف على الكلام واجهت خطأ. حاول مجدداً."
+                        else -> "تعذر التعرف على الكلام. يمكنك استخدام البحث الكتابي."
+                    }
+                    speechResult?.invoke(android.app.Activity.RESULT_CANCELED, Intent().putExtra(EXTRA_SPEECH_ERROR, message))
+                }
+            })
+            recognizer.startListening(Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-LY")
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar-LY")
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            })
+            true
+        } catch (error: Exception) {
+            speechResult?.invoke(android.app.Activity.RESULT_CANCELED,
+                Intent().putExtra(EXTRA_SPEECH_ERROR, "تعذر تشغيل خدمة التعرف على الكلام. تحقق من إعدادات الصوت ثم أعد المحاولة."))
+            false
+        }
     }
 
     fun requestMicrophonePermission() {
@@ -132,6 +190,13 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onDestroy() {
+        speechRecognizer?.cancel()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         val splashScreen = installSplashScreen()
         val splashStartedAt = android.os.SystemClock.uptimeMillis()
@@ -147,6 +212,7 @@ class MainActivity : FragmentActivity() {
         private const val REQUEST_ATTACHMENT = 4101
         private const val REQUEST_SPEECH = 4102
         private const val REQUEST_MICROPHONE = 4103
+        const val EXTRA_SPEECH_ERROR = "ly.mostanadi.app.EXTRA_SPEECH_ERROR"
     }
 }
 
@@ -547,6 +613,11 @@ private fun MostanadiApp(store: SecureStore) {
         voiceListening = false
         voicePartialText = ""
         try {
+            val speechError = resultData?.getStringExtra(MainActivity.EXTRA_SPEECH_ERROR)
+            if (resultCode != android.app.Activity.RESULT_OK && !speechError.isNullOrBlank()) {
+                voiceStatus = speechError
+                return@setSpeechResultHandler
+            }
             val alternatives = resultData
                 ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
                 .orEmpty()
@@ -585,7 +656,7 @@ private fun MostanadiApp(store: SecureStore) {
             voicePartialText = ""
             voiceListening = true
             voiceStatus = "جارٍ الاستماع إلى طلبك…"
-            activity.openSpeechRecognizer(intent)
+            activity.startNativeSpeechRecognition()
         } catch (error: SecurityException) {
             voiceListening = false
             voiceStatus = "يلزم السماح باستخدام الميكروفون. راجع أذونات تطبيق مُستندي."
@@ -1294,22 +1365,24 @@ private fun HomeDashboard(
         item {
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .background(Color(0xFFEAF3FF), RoundedCornerShape(22.dp))
-                    .border(1.dp, Color(0xFFD7E7FA), RoundedCornerShape(22.dp))
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                    .background(
+                        Brush.horizontalGradient(listOf(Color(0xFF12365F), Color(0xFF2459A6))),
+                        RoundedCornerShape(22.dp)
+                    )
+                    .padding(horizontal = 17.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("مرحباً بك في", color = Ink, style = MaterialTheme.typography.labelLarge)
-                    Text("مُستندي", color = Color(0xFF123B72), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(3.dp))
-                    Text("إدارة وثائقك وملفاتك بكل سهولة وأمان.", color = Color(0xFF425875), style = MaterialTheme.typography.labelSmall)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("مُستندي", color = Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("كل وثائقك في مكان واحد", color = Color.White, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("نظّم ملفات الأشخاص وابحث في بياناتك بسهولة.", color = Color.White.copy(alpha = 0.88f), style = MaterialTheme.typography.bodySmall)
+                    Text("Powered by Alhrary", color = Color(0xFFFFD75E), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
                 }
                 Box(
-                    Modifier.size(54.dp).background(Color(0xFFD6E8FF), RoundedCornerShape(14.dp)),
+                    Modifier.padding(start = 8.dp).size(34.dp).background(Color.White.copy(alpha = 0.12f), CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(34.dp))
+                    Icon(Icons.Default.Description, null, tint = Color.White, modifier = Modifier.size(20.dp))
                 }
             }
         }
