@@ -84,7 +84,6 @@ class MainActivity : FragmentActivity() {
     private var attachmentResult: ((Uri?) -> Unit)? = null
     private var speechResult: ((Int, Intent?) -> Unit)? = null
     private var microphonePermissionResult: ((Boolean) -> Unit)? = null
-    private var onDeviceSpeechRecognizer: android.speech.SpeechRecognizer? = null
     private lateinit var secureStore: SecureStore
 
     fun setAttachmentResultHandler(handler: (Uri?) -> Unit) { attachmentResult = handler }
@@ -101,52 +100,16 @@ class MainActivity : FragmentActivity() {
         startActivityForResult(intent, REQUEST_ATTACHMENT)
     }
 
+    /**
+     * Launch Android's standard speech-recognition activity.
+     * This restores the familiar recording screen and lets the installed system
+     * recognizer handle microphone capture and Arabic language support.
+     */
     fun openSpeechRecognizer(intent: Intent) {
-        // Never hand private search terms to an arbitrary system/cloud recognizer.
-        // Android's on-device recognizer is available from API 31 when its language
-        // model is installed; older devices retain typed offline search.
-        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
-            !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
-            throw IllegalStateException("التعرف الصوتي المحلي غير متاح على هذا الجهاز. استخدم البحث الكتابي المحلي.")
+        if (intent.resolveActivity(packageManager) == null) {
+            throw android.content.ActivityNotFoundException("لا يوجد تطبيق للتعرف الصوتي على هذا الجهاز")
         }
-        onDeviceSpeechRecognizer?.destroy()
-        val recognizer = android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
-        onDeviceSpeechRecognizer = recognizer
-        recognizer.setRecognitionListener(object : android.speech.RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = Unit
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
-            override fun onEndOfSpeech() = Unit
-            override fun onEvent(eventType: Int, params: Bundle?) = Unit
-            override fun onPartialResults(partialResults: Bundle?) = Unit
-            override fun onResults(results: Bundle?) {
-                val phrases = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                val resultIntent = Intent().putStringArrayListExtra(
-                    android.speech.SpeechRecognizer.RESULTS_RECOGNITION,
-                    phrases ?: arrayListOf()
-                )
-                speechResult?.invoke(
-                    if (phrases.isNullOrEmpty()) android.app.Activity.RESULT_CANCELED
-                    else android.app.Activity.RESULT_OK,
-                    resultIntent
-                )
-                recognizer.destroy()
-                if (onDeviceSpeechRecognizer === recognizer) onDeviceSpeechRecognizer = null
-            }
-            override fun onError(error: Int) {
-                speechResult?.invoke(android.app.Activity.RESULT_CANCELED, null)
-                recognizer.destroy()
-                if (onDeviceSpeechRecognizer === recognizer) onDeviceSpeechRecognizer = null
-            }
-        })
-        try {
-            recognizer.startListening(intent)
-        } catch (error: Exception) {
-            recognizer.destroy()
-            if (onDeviceSpeechRecognizer === recognizer) onDeviceSpeechRecognizer = null
-            throw error
-        }
+        startActivityForResult(intent, REQUEST_SPEECH)
     }
 
     fun requestMicrophonePermission() {
@@ -180,9 +143,6 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onDestroy() {
-        onDeviceSpeechRecognizer?.cancel()
-        onDeviceSpeechRecognizer?.destroy()
-        onDeviceSpeechRecognizer = null
         super.onDestroy()
     }
 
@@ -410,12 +370,12 @@ private fun MostanadiApp(store: SecureStore) {
             android.util.Log.e("MostanadiVoice", "Microphone permission denied", error)
         } catch (error: android.content.ActivityNotFoundException) {
             voiceListening = false
-            voiceStatus = "التعرف الصوتي المحلي غير متاح على هذا الجهاز. استخدم البحث الكتابي المحلي."
+            voiceStatus = "لا يوجد تطبيق للتعرف الصوتي مثبت أو متاح على هذا الجهاز."
         } catch (error: Exception) {
             voiceListening = false
             android.util.Log.e("MostanadiVoice", "Unable to launch system speech recognizer", error)
-            voiceStatus = error.localizedMessage?.takeIf { it.contains("التعرف الصوتي المحلي") }
-                ?: "تعذر فتح التسجيل الصوتي المحلي. يمكنك استخدام البحث الكتابي."
+            voiceStatus = error.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "تعذر فتح التسجيل الصوتي. يمكنك استخدام البحث الكتابي."
         }
     }
     activity.setMicrophonePermissionHandler { granted ->
@@ -444,7 +404,7 @@ private fun MostanadiApp(store: SecureStore) {
             Box(Modifier.fillMaxSize().background(Page)) {
                 Column(Modifier.fillMaxSize()) {
                     Row(
-                        Modifier.fillMaxWidth().statusBarsPadding().background(Color.White).padding(horizontal = 18.dp, vertical = 12.dp),
+                        Modifier.fillMaxWidth().statusBarsPadding().background(Brush.linearGradient(listOf(Color(0xFF102B4E), Color(0xFF2459A6)))).padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(onClick = { showMenu = !showMenu }, modifier = Modifier.size(48.dp).background(MsColors.Background, CircleShape)) {
@@ -452,9 +412,9 @@ private fun MostanadiApp(store: SecureStore) {
                         }
                         Spacer(Modifier.weight(1f))
                         Column(horizontalAlignment = Alignment.End) {
-                            Text("مُستندي", color = MsColors.Title, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
+                            Text("مُستندي", color = Color.White, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.headlineSmall)
                             Box(Modifier.padding(top = 3.dp).width(42.dp).height(3.dp).background(MsColors.LogoGold, RoundedCornerShape(4.dp)))
-                            Text("إدارة وثائقك بكل سهولة", color = Muted, style = MaterialTheme.typography.labelSmall)
+                            Text("إدارة وثائقك بكل سهولة", color = Color.White.copy(alpha = 0.78f), style = MaterialTheme.typography.labelSmall)
                         }
                         Spacer(Modifier.width(14.dp))
                         IconButton(onClick = { if (active == null) { section = "people"; peopleSearch = "" } else { search = ""; voiceResultIds = null } },
@@ -735,15 +695,23 @@ private fun MostanadiApp(store: SecureStore) {
                             if (attachmentStatus.isNotBlank()) {
                                 Text(attachmentStatus, color = Green, style = MaterialTheme.typography.bodySmall)
                             }
-                            // Keep voice feedback compact: the former waveform panel consumed
-                            // valuable vertical space and pushed search results out of view.
                             if (voiceListening || voiceStatus.isNotBlank()) {
-                                Text(
-                                    voicePartialText.ifBlank { if (voiceListening) "جارٍ الاستماع إلى سؤالك…" else voiceStatus },
-                                    color = if (voiceListening) Green else Muted,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.fillMaxWidth().padding(top = 5.dp, bottom = 2.dp)
-                                )
+                                MsCard(modifier = Modifier.fillMaxWidth(), contentPadding = 12.dp) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        MsVoiceWaveform(
+                                            isListening = voiceListening,
+                                            description = if (voiceListening) "جارٍ الاستماع" else "انتهى التسجيل",
+                                            color = if (voiceListening) MsColors.Primary else MsColors.LogoGold
+                                        )
+                                        Column(Modifier.weight(1f)) {
+                                            Text(if (voiceListening) "التسجيل الصوتي نشط" else "نتيجة التسجيل",
+                                                color = MsColors.Title, fontWeight = FontWeight.SemiBold)
+                                            Text(voicePartialText.ifBlank { voiceStatus },
+                                                color = Muted, style = MaterialTheme.typography.bodySmall)
+                                        }
+                                    }
+                                }
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -825,8 +793,8 @@ private fun MostanadiApp(store: SecureStore) {
                         }
                     }
                     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 18.dp, vertical = 10.dp), contentAlignment = Alignment.Center) {
-                        Row(Modifier.fillMaxWidth().background(Color.White, RoundedCornerShape(26.dp))
-                            .border(1.dp, MsColors.Border, RoundedCornerShape(26.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
+                        Row(Modifier.fillMaxWidth().background(Color(0xFF102B4E), RoundedCornerShape(26.dp))
+                            .border(1.dp, Color(0xFF365578), RoundedCornerShape(26.dp)).padding(horizontal = 8.dp, vertical = 7.dp),
                             horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                             val navItems = listOf(Triple("home", "الرئيسية", Icons.Default.Home),
                                 Triple("people", "إدارة الأشخاص", Icons.Default.Person),
@@ -834,13 +802,13 @@ private fun MostanadiApp(store: SecureStore) {
                             navItems.forEach { item ->
                                 val selected = active == null && section == item.first
                                 Column(Modifier.weight(1f).clip(RoundedCornerShape(20.dp))
-                                    .background(if (selected) MsColors.PrimaryContainer else Color.Transparent)
+                                    .background(if (selected) Color(0xFF315B89) else Color.Transparent)
                                     .clickable { active = null; section = item.first; showMenu = false }
                                     .padding(vertical = 7.dp), horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Icon(item.third, item.second, tint = if (selected) MsColors.Title else MsColors.TextSecondary,
+                                    Icon(item.third, item.second, tint = if (selected) MsColors.LogoGold else Color.White.copy(alpha = 0.72f),
                                         modifier = Modifier.size(23.dp))
-                                    Text(item.second, color = if (selected) MsColors.Title else MsColors.TextSecondary,
+                                    Text(item.second, color = if (selected) Color.White else Color.White.copy(alpha = 0.72f),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
                                 }
@@ -1114,91 +1082,137 @@ private fun HomeDashboard(
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 18.dp, vertical = 18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(18.dp)
     ) {
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth()
-                    .background(Color(0xFFEAF3FF), RoundedCornerShape(22.dp))
-                    .border(1.dp, Color(0xFFD7E7FA), RoundedCornerShape(22.dp))
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
-                verticalAlignment = Alignment.CenterVertically
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 190.dp)
+                    .background(
+                        Brush.linearGradient(listOf(Color(0xFF102B4E), Color(0xFF2459A6))),
+                        RoundedCornerShape(28.dp)
+                    )
+                    .padding(22.dp)
             ) {
-                Column(Modifier.weight(1f)) {
-                    Text("مرحباً بك في", color = Ink, style = MaterialTheme.typography.labelLarge)
-                    Text("مُستندي", color = Color(0xFF123B72), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(3.dp))
-                    Text("إدارة وثائقك وملفاتك بكل سهولة وأمان.", color = Color(0xFF425875), style = MaterialTheme.typography.labelSmall)
-                }
-                Box(
-                    Modifier.size(54.dp).background(Color(0xFFD6E8FF), RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.Center
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(34.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Surface(
+                            color = Color.White.copy(alpha = 0.14f),
+                            shape = RoundedCornerShape(50.dp)
+                        ) {
+                            Text(
+                                "مساحة خاصة وآمنة",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                color = Color.White,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        Icon(Icons.Default.Lock, contentDescription = null,
+                            tint = MsColors.LogoGold, modifier = Modifier.size(25.dp))
+                    }
+                    Text(
+                        "كل وثائقك في مكان واحد",
+                        color = Color.White,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "نظّم ملفات الأشخاص، واربط كل مستند بصاحبه، وابحث في بياناتك بسهولة.",
+                        color = Color.White.copy(alpha = 0.84f),
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Spacer(Modifier.height(3.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(34.dp).height(3.dp)
+                            .background(MsColors.LogoGold, RoundedCornerShape(3.dp)))
+                        Spacer(Modifier.width(8.dp))
+                        Text("مُستندي — بياناتك تبقى على جهازك",
+                            color = Color.White.copy(alpha = 0.78f),
+                            style = MaterialTheme.typography.labelSmall)
+                    }
                 }
             }
         }
         item {
+            Text("ملخص ملفاتك", color = MsColors.Title, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge)
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                HomeStatCard("الوثائق", documentCount.toString(), Modifier.weight(1f))
                 HomeStatCard("الأشخاص", peopleCount.toString(), Modifier.weight(1f))
+                HomeStatCard("الوثائق", documentCount.toString(), Modifier.weight(1f))
                 HomeStatCard("البيانات", recordCount.toString(), Modifier.weight(1f))
             }
         }
         item {
-            Button(onClick = onAddPerson, modifier = Modifier.fillMaxWidth().heightIn(min = 54.dp),
-                shape = RoundedCornerShape(18.dp), colors = ButtonDefaults.buttonColors(containerColor = MsColors.Primary)) {
-                Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(Modifier.width(8.dp))
-                Text("إضافة شخص جديد", fontWeight = FontWeight.SemiBold)
+            Text("الوصول السريع", color = MsColors.Title, fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HomeActionCard("إضافة شخص", "إنشاء ملف جديد", Icons.Default.Add,
+                    Modifier.weight(1f), onAddPerson)
+                HomeActionCard("الوثائق", "استعراض المرفقات", Icons.Default.Description,
+                    Modifier.weight(1f), onDocuments)
             }
         }
         item {
-            MsSectionHeader("أحدث الأشخاص")
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("أحدث الأشخاص", color = MsColors.Title, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge)
+                Spacer(Modifier.weight(1f))
+                TextButton(onClick = onAddPerson) { Text("إضافة", color = MsColors.Primary) }
+            }
         }
         if (recentPeople.isEmpty()) {
-            item { EmptyTile("ابدأ بتنظيم ملفاتك", "انتقل إلى إدارة الأشخاص لإضافة أول ملف.") }
+            item { EmptyTile("ابدأ بتنظيم ملفاتك", "أضف أول شخص لإنشاء ملف مستقل لوثائقه وبياناته.") }
         } else {
-            items(recentPeople, key = { "home-person-${it.id}" }) { person ->
-                MsCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { onOpenPerson(person) }
-                ) {
+            items(recentPeople, key = { "home-person-" + it.id }) { person ->
+                MsCard(modifier = Modifier.fillMaxWidth(),
+                    onClick = { onOpenPerson(person) }, contentPadding = 16.dp) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(42.dp).background(Color(0xFFEAF1FB), CircleShape), contentAlignment = Alignment.Center) {
-                            Icon(Icons.Default.Person, null, tint = Color(0xFF235DA8))
+                        Box(Modifier.size(48.dp).background(MsColors.PrimaryContainer,
+                            RoundedCornerShape(16.dp)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Person, null, tint = MsColors.Primary,
+                                modifier = Modifier.size(25.dp))
                         }
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(13.dp))
                         Column(Modifier.weight(1f)) {
-                            Text(person.name, color = Ink, fontWeight = FontWeight.SemiBold)
-                            Text("فتح الملف الشخصي", color = Muted, style = MaterialTheme.typography.bodySmall)
+                            Text(person.name, color = Ink, fontWeight = FontWeight.Bold)
+                            Text("ملف شخصي · اضغط لعرض التفاصيل", color = Muted,
+                                style = MaterialTheme.typography.bodySmall)
                         }
-                        Icon(Icons.Default.ArrowBack, null, tint = Green)
+                        Icon(Icons.Default.ArrowBack, null, tint = MsColors.LogoGold)
                     }
                 }
             }
         }
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("أحدث الوثائق", color = Ink, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                Text("أحدث الوثائق", color = MsColors.Title, fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleLarge)
                 Spacer(Modifier.weight(1f))
-                TextButton(onClick = onDocuments) { Text("عرض الكل", color = Green) }
+                TextButton(onClick = onDocuments) { Text("عرض الكل", color = MsColors.Primary) }
             }
         }
         if (recentDocuments.isEmpty()) {
-            item { EmptyTile("لا توجد وثائق بعد", "أضف وثيقة من قسم إدارة الوثائق لتظهر هنا.") }
+            item { EmptyTile("لا توجد وثائق بعد", "أرفق صورة أو ملف PDF من داخل ملف الشخص.") }
         } else {
-            items(recentDocuments, key = { "home-document-${it.id}" }) { document ->
-                MsCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = onDocuments
-                ) {
+            items(recentDocuments, key = { "home-document-" + it.id }) { document ->
+                MsCard(modifier = Modifier.fillMaxWidth(), onClick = onDocuments,
+                    contentPadding = 16.dp) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Description, null, tint = Color(0xFF2459A6), modifier = Modifier.size(27.dp))
+                        Box(Modifier.size(44.dp).background(Color(0xFFFFF6DF),
+                            RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                            Icon(Icons.Default.Description, null, tint = Color(0xFF9A7416),
+                                modifier = Modifier.size(24.dp))
+                        }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(document.label, color = Ink, fontWeight = FontWeight.SemiBold)
-                            Text(document.personName, color = Muted, style = MaterialTheme.typography.bodySmall)
+                            Text(document.personName, color = Muted,
+                                style = MaterialTheme.typography.bodySmall)
                         }
                         Icon(Icons.Default.ArrowBack, null, tint = Muted)
                     }
@@ -1206,7 +1220,8 @@ private fun HomeDashboard(
             }
         }
         item {
-            Text("Powered by Ahmed Alhrary", modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+            Text("مُستندي · خصوصيتك أولاً",
+                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                 color = MsColors.TextSecondary, style = MaterialTheme.typography.labelSmall,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         }
