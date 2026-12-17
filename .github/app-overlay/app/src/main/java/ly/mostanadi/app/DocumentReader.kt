@@ -129,6 +129,24 @@ object DocumentReader {
         return gray
     }
 
+    private fun binarizeForOcr(source: Bitmap, threshold: Int = 172): Bitmap {
+        val pixels = IntArray(source.width * source.height)
+        source.getPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        for (index in pixels.indices) {
+            val pixel = pixels[index]
+            val luminance = (
+                android.graphics.Color.red(pixel) * 0.299f +
+                android.graphics.Color.green(pixel) * 0.587f +
+                android.graphics.Color.blue(pixel) * 0.114f
+            ).toInt()
+            val color = if (luminance < threshold) android.graphics.Color.BLACK else android.graphics.Color.WHITE
+            pixels[index] = color
+        }
+        return Bitmap.createBitmap(source.width, source.height, Bitmap.Config.ARGB_8888).apply {
+            setPixels(pixels, 0, source.width, 0, 0, source.width, source.height)
+        }
+    }
+
     private fun ocrBitmap(context: Context, bitmap: Bitmap): String {
         val results = mutableListOf<String>()
         runCatching { recognize(context, bitmap, "ara+eng") }
@@ -139,6 +157,17 @@ object DocumentReader {
             try {
                 runCatching { recognize(context, enhanced, "ara+eng") }
                     .getOrNull()?.takeIf(String::isNotBlank)?.let(results::add)
+                // A high-contrast binary pass helps faded photocopies and low-contrast
+                // scans while keeping the original and grayscale passes as fallbacks.
+                val binary = runCatching { binarizeForOcr(enhanced) }.getOrNull()
+                if (binary != null) {
+                    try {
+                        runCatching { recognize(context, binary, "ara+eng") }
+                            .getOrNull()?.takeIf(String::isNotBlank)?.let(results::add)
+                    } finally {
+                        binary.recycle()
+                    }
+                }
                 // Passport MRZ uses Latin capital letters and digits. OCRing the lower
                 // strip with English only avoids Arabic-model interference.
                 val top = (enhanced.height * 0.58f).toInt().coerceIn(0, enhanced.height - 1)
