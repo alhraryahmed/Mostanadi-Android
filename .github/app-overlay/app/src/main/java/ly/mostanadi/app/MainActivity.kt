@@ -78,7 +78,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import ly.mostanadi.app.ui.design.*
 
-private data class ExtractedPreview(val personId: Long, val fileName: String, val documentRecordId: Long, val documentType: String, val fields: List<ExtractedField>, val warnings: List<String> = emptyList())
+private data class ExtractedPreview(val personId: Long, val fileName: String, val documentRecordId: Long, val documentType: String, val fields: List<ExtractedField>)
 
 class MainActivity : FragmentActivity() {
     private var attachmentResult: ((Uri?) -> Unit)? = null
@@ -146,7 +146,19 @@ class MainActivity : FragmentActivity() {
     }
 }
 
-mutableStateOf(emptyList<DataRow>()) }
+private val Green = MsColors.Primary
+private val GreenSoft = MsColors.PrimaryContainer
+private val Ink = MsColors.TextPrimary
+private val Muted = MsColors.TextSecondary
+private val Page = MsColors.Background
+private val Border = MsColors.Border
+
+@Composable
+private fun MostanadiApp(store: SecureStore) {
+    var showSplash by remember { mutableStateOf(true) }
+    var people by remember { mutableStateOf(store.people()) }
+    var active by remember { mutableStateOf<PersonRow?>(null) }
+    var records by remember { mutableStateOf(emptyList<DataRow>()) }
     var addPerson by remember { mutableStateOf(false) }
     var addRecord by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -263,7 +275,7 @@ mutableStateOf(emptyList<DataRow>()) }
                 attachmentStatus = "حُفظ المرفق. جارٍ استخراج النص محلياً…"
                 scope.launch {
                     val extraction = withContext(Dispatchers.IO) {
-                        runCatching { DocumentReader.extractDetailed(context.applicationContext, uri) }
+                        runCatching { DocumentReader.extract(context.applicationContext, uri) }
                     }
                     if (active?.id != ownerId) {
                         attachmentStatus = "اكتملت معالجة المستند السابق. افتح ملف صاحبه لمراجعة النتيجة."
@@ -271,13 +283,12 @@ mutableStateOf(emptyList<DataRow>()) }
                         extractionPreview = null
                         attachmentStatus = "حُفظ المرفق، لكن تعذر استخراج النص. يمكنك فتح الملف دون فقدانه."
                     } else {
-                        val result = extraction.getOrThrow()
-                        val extracted = result.text
+                        val extracted = extraction.getOrThrow()
                         if (extracted.isBlank()) {
                             attachmentStatus = "حُفظ المرفق، لكن لم يُعثر على نص قابل للاستخراج. قد يكون ممسوحاً ضوئياً أو محمياً."
                         } else {
                             val extractedFields = DocumentReader.fields(extracted)
-                            extractionPreview = ExtractedPreview(ownerId, displayName, sourceDocumentId, DocumentReader.documentType(extracted), extractedFields, result.warnings)
+                            extractionPreview = ExtractedPreview(ownerId, displayName, sourceDocumentId, DocumentReader.documentType(extracted), extractedFields)
                             attachmentStatus = if (extractedFields.isEmpty()) "تمت قراءة الملف، لكن لم نتعرف على حقول مفيدة. لم يُحفظ النص الخام كبيان."
                                 else "تم التعرف على ${extractedFields.size} حقلاً. راجعها قبل إضافتها إلى بيانات الملف."
                         }
@@ -983,13 +994,6 @@ mutableStateOf(emptyList<DataRow>()) }
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(preview.fileName, color = Green, fontWeight = FontWeight.SemiBold)
                     Text("نوع المستند المتوقع: ${preview.documentType}")
-                     if (preview.warnings.isNotEmpty()) {
-                         Text("ملاحظات المعالجة:", color = MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
-                         preview.warnings.take(5).forEach { warning ->
-                             Text("• $warning", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
-                         }
-                         if (preview.warnings.size > 5) Text("وملاحظات أخرى: ${preview.warnings.size - 5}", style = MaterialTheme.typography.labelSmall)
-                     }
                     if (reviewedFields.isEmpty()) {
                         Text("لم يتم التعرف على حقول يمكن حفظها. لم يُحفظ النص الخام كبيان.")
                     } else {
