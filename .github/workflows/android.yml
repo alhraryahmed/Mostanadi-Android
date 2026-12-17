@@ -1,4 +1,5 @@
 name: Build Mostanadi Android APK
+# CI rerun for compact live voice-level indicator
 
 on:
   workflow_dispatch:
