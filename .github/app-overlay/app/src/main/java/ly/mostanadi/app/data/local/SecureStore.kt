@@ -16,6 +16,8 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+internal class VaultReadException(message: String, cause: Throwable? = null) : IllegalStateException(message, cause)
+
 /** Encrypts personal text with an AES-GCM key protected by Android Keystore. */
 internal object VaultCipher {
     private const val ALIAS = "mostanadi_local_v1"
