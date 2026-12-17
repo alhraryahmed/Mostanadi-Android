@@ -119,6 +119,14 @@ internal class SecureStore(context: Context) : SQLiteOpenHelper(context.applicat
     private val encryptedAttachmentDirectory = File(appContext.filesDir, "encrypted-attachments")
     private val attachmentPreviewDirectory = File(appContext.cacheDir, "attachment-previews")
 
+    init {
+        cleanupAttachmentPreviews()
+    }
+
+    fun cleanupAttachmentPreviews() {
+        attachmentPreviewDirectory.listFiles()?.forEach(File::delete)
+    }
+
     override fun onConfigure(db: SQLiteDatabase) {
         super.onConfigure(db)
         db.setForeignKeyConstraintsEnabled(true)
