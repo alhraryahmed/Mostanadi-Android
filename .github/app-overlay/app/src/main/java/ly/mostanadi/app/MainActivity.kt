@@ -85,6 +85,7 @@ class MainActivity : FragmentActivity() {
     private var speechResult: ((Int, Intent?) -> Unit)? = null
     private var microphonePermissionResult: ((Boolean) -> Unit)? = null
     private var onDeviceSpeechRecognizer: android.speech.SpeechRecognizer? = null
+    private lateinit var secureStore: SecureStore
 
     fun setAttachmentResultHandler(handler: (Uri?) -> Unit) { attachmentResult = handler }
     fun setSpeechResultHandler(handler: (Int, Intent?) -> Unit) { speechResult = handler }
@@ -139,7 +140,13 @@ class MainActivity : FragmentActivity() {
                 if (onDeviceSpeechRecognizer === recognizer) onDeviceSpeechRecognizer = null
             }
         })
-        recognizer.startListening(intent)
+        try {
+            recognizer.startListening(intent)
+        } catch (error: Exception) {
+            recognizer.destroy()
+            if (onDeviceSpeechRecognizer === recognizer) onDeviceSpeechRecognizer = null
+            throw error
+        }
     }
 
     fun requestMicrophonePermission() {
@@ -167,6 +174,11 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        if (::secureStore.isInitialized) secureStore.cleanupAttachmentPreviews()
+    }
+
     override fun onDestroy() {
         onDeviceSpeechRecognizer?.cancel()
         onDeviceSpeechRecognizer?.destroy()
@@ -181,8 +193,8 @@ class MainActivity : FragmentActivity() {
             android.os.SystemClock.uptimeMillis() - splashStartedAt < 0L
         }
         super.onCreate(savedInstanceState)
-        val store = SecureStore(this)
-        setContent { MostanadiApp(store) }
+        secureStore = SecureStore(this)
+        setContent { MostanadiApp(secureStore) }
     }
 
     companion object {
