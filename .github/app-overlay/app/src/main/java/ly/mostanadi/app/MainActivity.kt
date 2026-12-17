@@ -355,6 +355,7 @@ private fun MostanadiApp(store: SecureStore) {
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar")
                 putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
+                putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
                 putExtra(RecognizerIntent.EXTRA_PROMPT, "تحدث باللهجة الليبية واذكر البيانات المطلوبة")
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
                 putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, context.packageName)
@@ -418,7 +419,7 @@ private fun MostanadiApp(store: SecureStore) {
                         }
                         Spacer(Modifier.width(14.dp))
                         IconButton(onClick = { if (active == null) { section = "people"; peopleSearch = "" } else { search = ""; voiceResultIds = null } },
-                            modifier = Modifier.size(48.dp).background(MsColors.Background, CircleShape)) {
+                            modifier = Modifier.size(48.dp).background(Color.White.copy(alpha = 0.14f), CircleShape)) {
                             Icon(Icons.Default.Search, "بحث", tint = Color.White)
                         }
                     }
