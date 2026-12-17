@@ -84,6 +84,7 @@ class MainActivity : FragmentActivity() {
     private var attachmentResult: ((Uri?) -> Unit)? = null
     private var speechResult: ((Int, Intent?) -> Unit)? = null
     private var microphonePermissionResult: ((Boolean) -> Unit)? = null
+    private var onDeviceSpeechRecognizer: android.speech.SpeechRecognizer? = null
 
     fun setAttachmentResultHandler(handler: (Uri?) -> Unit) { attachmentResult = handler }
     fun setSpeechResultHandler(handler: (Int, Intent?) -> Unit) { speechResult = handler }
@@ -100,7 +101,45 @@ class MainActivity : FragmentActivity() {
     }
 
     fun openSpeechRecognizer(intent: Intent) {
-        startActivityForResult(intent, REQUEST_SPEECH)
+        // Never hand private search terms to an arbitrary system/cloud recognizer.
+        // Android's on-device recognizer is available from API 31 when its language
+        // model is installed; older devices retain typed offline search.
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.S ||
+            !android.speech.SpeechRecognizer.isOnDeviceRecognitionAvailable(this)) {
+            throw IllegalStateException("التعرف الصوتي المحلي غير متاح على هذا الجهاز. استخدم البحث الكتابي المحلي.")
+        }
+        onDeviceSpeechRecognizer?.destroy()
+        val recognizer = android.speech.SpeechRecognizer.createOnDeviceSpeechRecognizer(this)
+        onDeviceSpeechRecognizer = recognizer
+        recognizer.setRecognitionListener(object : android.speech.RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) = Unit
+            override fun onBeginningOfSpeech() = Unit
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() = Unit
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onResults(results: Bundle?) {
+                val phrases = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                val resultIntent = Intent().putStringArrayListExtra(
+                    android.speech.SpeechRecognizer.RESULTS_RECOGNITION,
+                    phrases ?: arrayListOf()
+                )
+                speechResult?.invoke(
+                    if (phrases.isNullOrEmpty()) android.app.Activity.RESULT_CANCELED
+                    else android.app.Activity.RESULT_OK,
+                    resultIntent
+                )
+                recognizer.destroy()
+                if (onDeviceSpeechRecognizer === recognizer) onDeviceSpeechRecognizer = null
+            }
+            override fun onError(error: Int) {
+                speechResult?.invoke(android.app.Activity.RESULT_CANCELED, null)
+                recognizer.destroy()
+                if (onDeviceSpeechRecognizer === recognizer) onDeviceSpeechRecognizer = null
+            }
+        })
+        recognizer.startListening(intent)
     }
 
     fun requestMicrophonePermission() {
@@ -126,6 +165,13 @@ class MainActivity : FragmentActivity() {
                 grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED
             )
         }
+    }
+
+    override fun onDestroy() {
+        onDeviceSpeechRecognizer?.cancel()
+        onDeviceSpeechRecognizer?.destroy()
+        onDeviceSpeechRecognizer = null
+        super.onDestroy()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -351,11 +397,12 @@ private fun MostanadiApp(store: SecureStore) {
             android.util.Log.e("MostanadiVoice", "Microphone permission denied", error)
         } catch (error: android.content.ActivityNotFoundException) {
             voiceListening = false
-            voiceStatus = "لا توجد خدمة للتعرف على الكلام. فعّل خدمة Google للكتابة بالصوت أو استخدم البحث الكتابي."
+            voiceStatus = "التعرف الصوتي المحلي غير متاح على هذا الجهاز. استخدم البحث الكتابي المحلي."
         } catch (error: Exception) {
             voiceListening = false
             android.util.Log.e("MostanadiVoice", "Unable to launch system speech recognizer", error)
-            voiceStatus = "تعذر فتح التسجيل الصوتي. يمكنك استخدام البحث الكتابي."
+            voiceStatus = error.localizedMessage?.takeIf { it.contains("التعرف الصوتي المحلي") }
+                ?: "تعذر فتح التسجيل الصوتي المحلي. يمكنك استخدام البحث الكتابي."
         }
     }
     activity.setMicrophonePermissionHandler { granted ->
