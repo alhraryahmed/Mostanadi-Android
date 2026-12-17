@@ -42,7 +42,7 @@ class DocumentReaderFieldsTest {
             """
             STATE OF LIBYA PASSPORT
             P<LBYALHRARY<<AHMED<<<<<<<<<<<<<<<<<<<<
-            L12345678<1LBY9001012M3001019<<<<<<<<<<<<
+            L123456781LBY9001012M3001019<<<<<<<<<<<<
             NATIONAL ID: 123456789012
             """.trimIndent()
         ).associate { it.label to it.value }
@@ -77,7 +77,7 @@ class DocumentReaderFieldsTest {
             """
             STATE OF LIBYA PASSPORT
             P<LBYALHRARY<<AHMED<<<<<<<<<<<<<<<<<<<<
-            L12345678<8LBY9001012M3001019<<<<<<<<<<<<
+            L123456788LBY9001012M3001019<<<<<<<<<<<<
             """.trimIndent()
         )
         assertFalse(extracted.any { it.label == "رقم الجواز" })
