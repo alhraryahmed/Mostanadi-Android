@@ -3,7 +3,7 @@ name: Build Mostanadi Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [ main ]
+    branches: [ main, "feat/**" ]
   pull_request:
     branches: [ main ]
 
@@ -20,106 +20,38 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Select and unpack Android project
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p unpacked
-          SELECTED_ZIP=""
-          SELECTED_PREFIX=""
 
-          # Prefer the fixed starter archive, but only when it contains a complete
-          # Android Gradle project. Fall back deterministically to the original.
-          for candidate in Mostanadi-Android-Starter-fixed.zip Mostanadi-Android-Starter.zip; do
-            [ -f "$candidate" ] || continue
-            prefix="$(python3 - "$candidate" <<'PY'
-          import sys, zipfile
-          archive = sys.argv[1]
-          with zipfile.ZipFile(archive) as z:
-              names = {n.rstrip("/") for n in z.namelist()}
-          roots = sorted({
-              name[:-len("settings.gradle.kts")].rstrip("/")
-              for name in names
-              if name.endswith("settings.gradle.kts")
-          })
-          valid = []
-          for root in roots:
-              base = f"{root}/" if root else ""
-              required = (
-                  f"{base}app/build.gradle.kts",
-                  f"{base}app/src/main/AndroidManifest.xml",
-              )
-              if all(path in names for path in required):
-                  valid.append(root)
-          if len(valid) == 1:
-              print(valid[0])
-          elif len(valid) > 1:
-              raise SystemExit(f"Archive has multiple Android project roots: {valid}")
-          PY
-            )" || continue
-            SELECTED_ZIP="$candidate"
-            SELECTED_PREFIX="$prefix"
-            break
-          done
-
-          test -n "$SELECTED_ZIP" || {
-            echo "::error::No ZIP contains exactly one complete Android Gradle project"
-            exit 1
-          }
-
-          echo "Selected project archive: $SELECTED_ZIP"
-          echo "Project root inside archive: ${SELECTED_PREFIX:-<archive root>}"
-          unzip -q "$SELECTED_ZIP" -d unpacked
-          PROJECT_DIR="unpacked/${SELECTED_PREFIX}"
-          test -f "$PROJECT_DIR/settings.gradle.kts"
-          test -f "$PROJECT_DIR/app/build.gradle.kts"
-          cp -a "$PROJECT_DIR"/. .
-          if [ -d .github/app-overlay ]; then cp -a .github/app-overlay/. .; fi
       - name: Prepare Arabic and English OCR models
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p app/src/main/assets/tessdata
           for lang in ara eng osd; do
-            curl --fail --location --retry 3 "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/$lang.traineddata" -o "app/src/main/assets/tessdata/$lang.traineddata"
+            curl --fail --location --retry 3 \
+              "https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/$lang.traineddata" \
+              -o "app/src/main/assets/tessdata/$lang.traineddata"
           done
-      - name: Allow JitPack OCR dependency repository
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          p = Path("settings.gradle.kts")
-          s = p.read_text()
-          if "jitpack.io" not in s:
-              # The source settings file may put repositories on one line.
-              # A semicolon is required before the next statement (google()).
-              s, count = re.subn(
-                  r"repositories\s*\{",
-                  'repositories { maven { url = uri("https://jitpack.io") }; ',
-                  s
-              )
-              if count == 0:
-                  raise SystemExit("No repositories block found in settings.gradle.kts")
-              p.write_text(s)
-          PY
+
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+
       - name: Run unit tests
         run: gradle --no-daemon testDebugUnitTest
+
       - name: Free disk space for Android emulator
         shell: bash
         run: |
           set -euo pipefail
           echo "Disk space before cleanup:"
           df -h /
-          # Remove large preinstalled toolchains not used by this Android build.
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift /opt/hostedtoolcache/CodeQL
           sudo apt-get clean
           echo "Disk space after cleanup:"
@@ -130,6 +62,7 @@ jobs:
             echo "::error::Insufficient free disk space for Android emulator: $AVAILABLE_KB KB available; $REQUIRED_KB KB required"
             exit 1
           fi
+
       - name: Enable KVM for Android emulator
         shell: bash
         run: |
@@ -140,6 +73,7 @@ jobs:
           fi
           sudo chmod 666 /dev/kvm
           ls -l /dev/kvm
+
       - name: Run Android instrumentation tests
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -154,10 +88,12 @@ jobs:
           disable-linux-hw-accel: false
           emulator-boot-timeout: 600
           script: gradle --no-daemon connectedDebugAndroidTest
+
       - name: Build final APK
         run: |
           gradle --no-daemon assembleRelease
           cp app/build/outputs/apk/release/app-release.apk app/build/outputs/apk/release/مستندي.apk
+
       - name: Upload final APK
         uses: actions/upload-artifact@v4
         with:
